@@ -21,6 +21,40 @@ import 'register_widgets.dart';
 /// They are cubit-agnostic: callers pass values in and get changes back.
 
 // ── Category ─────────────────────────────────────────────────────────────
+
+const _categoryPalette = <Color>[
+  Color(0xFFFF7043),
+  Color(0xFFE91E63),
+  Color(0xFFFF9800),
+  Color(0xFF00BFA5),
+  Color(0xFF2979FF),
+  Color(0xFFAB47BC),
+  Color(0xFF43A047),
+  Color(0xFFEF5350),
+  Color(0xFF5C6BC0),
+  Color(0xFF00ACC1),
+];
+
+IconData _iconForCategory(String? iconHex) {
+  if (iconHex == null || iconHex.isEmpty) return Icons.storefront;
+  try {
+    final clean = iconHex.startsWith('0x') ? iconHex.substring(2) : iconHex;
+    // Code point is parsed at runtime, so it can't be const.
+    // ignore: non_const_argument_for_const_parameter
+    return IconData(int.parse(clean, radix: 16), fontFamily: 'MaterialIcons');
+  } catch (_) {
+    return Icons.storefront;
+  }
+}
+
+Color _colorForCategory(MarketCategory category, BuildContext context) {
+  final base =
+      _categoryPalette[category.id.hashCode.abs() % _categoryPalette.length];
+  return Theme.of(context).brightness == Brightness.dark
+      ? Color.lerp(base, Colors.white, 0.25)!
+      : base;
+}
+
 class CategoryCard extends StatelessWidget {
   const CategoryCard({
     super.key,
@@ -35,7 +69,9 @@ class CategoryCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? AppColors.purple : context.palette.textPrimary;
+    final color = selected
+        ? AppColors.purple
+        : _colorForCategory(category, context);
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
@@ -53,17 +89,21 @@ class CategoryCard extends StatelessWidget {
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(_iconFor(category.icon), color: color, size: 40),
-            const SizedBox(height: 14),
+            Icon(_iconForCategory(category.icon), color: color, size: 38),
+            const SizedBox(height: 12),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Text(
                 category.nameEs,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  color: color,
+                  color: selected
+                      ? AppColors.purple
+                      : context.palette.textPrimary,
                   fontWeight: FontWeight.w600,
-                  fontSize: 15,
+                  fontSize: 14,
                 ),
               ),
             ),
@@ -72,17 +112,212 @@ class CategoryCard extends StatelessWidget {
       ),
     );
   }
+}
 
-  IconData _iconFor(String? iconHex) {
-    if (iconHex == null || iconHex.isEmpty) return Icons.storefront;
-    try {
-      final clean = iconHex.startsWith('0x') ? iconHex.substring(2) : iconHex;
-      // Code point is parsed at runtime, so it can't be const.
-      // ignore: non_const_argument_for_const_parameter
-      return IconData(int.parse(clean, radix: 16), fontFamily: 'MaterialIcons');
-    } catch (_) {
-      return Icons.storefront;
+/// Searchable, parent-grouped subcategory selector used in business registration.
+/// Root categories (`parentId == null`) act only as section headers.
+class GroupedSubcategoryPicker extends StatefulWidget {
+  const GroupedSubcategoryPicker({
+    super.key,
+    required this.categories,
+    required this.selectedCategoryId,
+    required this.onSelect,
+  });
+
+  final List<MarketCategory> categories;
+  final String? selectedCategoryId;
+  final ValueChanged<MarketCategory> onSelect;
+
+  @override
+  State<GroupedSubcategoryPicker> createState() =>
+      _GroupedSubcategoryPickerState();
+}
+
+class _GroupedSubcategoryPickerState extends State<GroupedSubcategoryPicker> {
+  final _searchController = TextEditingController();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final cleanQuery = _query.trim().toLowerCase();
+    final parents = widget.categories.where((c) => c.isRoot).toList();
+    final subcategories = widget.categories.where((c) => !c.isRoot).toList();
+
+    final groups = <(MarketCategory?, List<MarketCategory>)>[];
+    for (final parent in parents) {
+      final parentMatches =
+          cleanQuery.isNotEmpty &&
+          parent.nameEs.toLowerCase().contains(cleanQuery);
+      final children = subcategories.where((sub) {
+        if (sub.parentId != parent.id) return false;
+        if (cleanQuery.isEmpty || parentMatches) return true;
+        return sub.nameEs.toLowerCase().contains(cleanQuery);
+      }).toList();
+      if (children.isNotEmpty) groups.add((parent, children));
     }
+
+    // Include any subcategory whose parent wasn't found in the active list.
+    final parentIds = {for (final p in parents) p.id};
+    final orphans = subcategories.where((sub) {
+      if (parentIds.contains(sub.parentId)) return false;
+      if (cleanQuery.isEmpty) return true;
+      return sub.nameEs.toLowerCase().contains(cleanQuery);
+    }).toList();
+    if (orphans.isNotEmpty) groups.add((null, orphans));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _searchController,
+          onChanged: (value) => setState(() => _query = value),
+          decoration: InputDecoration(
+            hintText: 'Buscar subcategoría...',
+            hintStyle: TextStyle(color: palette.textTertiary, fontSize: 14),
+            prefixIcon: Icon(
+              Icons.search_rounded,
+              color: palette.textSecondary,
+              size: 20,
+            ),
+            suffixIcon: _query.isNotEmpty
+                ? IconButton(
+                    icon: const Icon(Icons.close_rounded, size: 18),
+                    onPressed: () {
+                      _searchController.clear();
+                      setState(() => _query = '');
+                    },
+                  )
+                : null,
+            filled: true,
+            fillColor: palette.mutedFill,
+            contentPadding: const EdgeInsets.symmetric(vertical: 12),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(color: palette.neutralBorder),
+            ),
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: BorderSide(color: palette.neutralBorder),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(14),
+              borderSide: const BorderSide(color: AppColors.purple, width: 1.5),
+            ),
+          ),
+        ),
+        const SizedBox(height: 18),
+        if (groups.isEmpty)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 28),
+            child: Text(
+              'No encontramos subcategorías con "$_query".',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: palette.textSecondary),
+            ),
+          )
+        else
+          for (final (parent, children) in groups) ...[
+            if (parent != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Row(
+                  children: [
+                    Icon(
+                      _iconForCategory(parent.icon),
+                      size: 18,
+                      color: _colorForCategory(parent, context),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      parent.nameEs,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final sub in children)
+                  _SubcategoryChip(
+                    category: sub,
+                    selected: sub.id == widget.selectedCategoryId,
+                    onTap: () => widget.onSelect(sub),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 20),
+          ],
+      ],
+    );
+  }
+}
+
+class _SubcategoryChip extends StatelessWidget {
+  const _SubcategoryChip({
+    required this.category,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final MarketCategory category;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final iconColor = selected
+        ? AppColors.purple
+        : _colorForCategory(category, context);
+
+    return Material(
+      color: selected ? palette.purpleSurface : palette.mutedFill,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected ? AppColors.purple : palette.neutralBorder,
+              width: selected ? 1.8 : 1,
+            ),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(_iconForCategory(category.icon), color: iconColor, size: 20),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  category.nameEs,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                    color: selected ? AppColors.purple : palette.textPrimary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

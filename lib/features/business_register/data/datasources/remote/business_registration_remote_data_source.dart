@@ -38,6 +38,7 @@ class BusinessRegistrationRemoteDataSource {
                   .schema(_schema)
                   .from(_categoriesTable)
                   .select()
+                  .eq('is_active', true)
                   .order('order', ascending: true)
               as List<dynamic>;
       return rows

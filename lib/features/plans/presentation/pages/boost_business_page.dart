@@ -3,7 +3,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_palette.dart';
-import '../../../business_register/presentation/pages/register_intro_page.dart';
+import '../../../business_register/presentation/pages/business_register_wizard_page.dart';
 import '../../domain/entities/plan.dart';
 import '../../domain/entities/plan_business.dart';
 import '../../domain/repositories/plans_repository.dart';
@@ -372,10 +372,14 @@ class _SelectBusinessSheet extends StatelessWidget {
                         const SizedBox(height: 20),
                         ElevatedButton.icon(
                           onPressed: () {
-                            Navigator.of(context).pop();
-                            Navigator.of(
-                              context,
-                            ).pushNamed(RegisterIntroPage.routeName);
+                            final navigator = Navigator.of(context);
+                            navigator.pop();
+                            navigator.push<Object?>(
+                              MaterialPageRoute<Object?>(
+                                builder: (_) =>
+                                    const BusinessRegisterWizardPage(),
+                              ),
+                            );
                           },
                           icon: const Icon(Icons.add_business, size: 18),
                           label: const Text('Registrar negocio'),

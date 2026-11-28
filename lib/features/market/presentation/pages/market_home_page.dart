@@ -225,7 +225,12 @@ class _HomeViewState extends State<_HomeView> {
                 hasOffer: withOffers.contains(business.id),
               );
 
-              return CustomScrollView(
+              return PopScope(
+                canPop: state.selectedParentCategoryId == null,
+                onPopInvokedWithResult: (didPop, _) {
+                  if (!didPop) cubit.exitParentCategory();
+                },
+                child: CustomScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 slivers: [
                   SliverToBoxAdapter(
@@ -331,6 +336,7 @@ class _HomeViewState extends State<_HomeView> {
                   ],
                   const SliverToBoxAdapter(child: SizedBox(height: 24)),
                 ],
+                ),
               );
             },
           ),

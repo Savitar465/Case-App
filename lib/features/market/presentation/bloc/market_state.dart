@@ -5,7 +5,8 @@ class MarketState extends Equatable {
     this.categories = const [],
     this.businesses = const [],
     this.offers = const [],
-    this.selectedCategoryId,
+    this.selectedParentCategoryId,
+    this.selectedSubcategoryId,
     this.searchQuery = '',
     this.openNowOnly = false,
     this.offersOnly = false,
@@ -22,7 +23,8 @@ class MarketState extends Equatable {
   final List<MarketCategory> categories;
   final List<Business> businesses;
   final List<HomeOffer> offers;
-  final String? selectedCategoryId;
+  final String? selectedParentCategoryId;
+  final String? selectedSubcategoryId;
   final String searchQuery;
   final bool openNowOnly;
   final bool offersOnly;
@@ -39,7 +41,9 @@ class MarketState extends Equatable {
 
   int get activeFiltersCount {
     var count = 0;
-    if (selectedCategoryId != null) count++;
+    if (selectedParentCategoryId != null || selectedSubcategoryId != null) {
+      count++;
+    }
     if (openNowOnly) count++;
     if (offersOnly) count++;
     if (sortByDistance) count++;
@@ -48,6 +52,44 @@ class MarketState extends Equatable {
   }
 
   bool get hasActiveFilters => activeFiltersCount > 0;
+
+  List<MarketCategory> get rootCategories =>
+      categories.where((c) => c.isRoot).toList();
+
+  MarketCategory? get selectedParentCategory {
+    final id = selectedParentCategoryId;
+    if (id == null) return null;
+    for (final category in categories) {
+      if (category.id == id) return category;
+    }
+    return null;
+  }
+
+  List<MarketCategory> get currentSubcategories {
+    final parentId = selectedParentCategoryId;
+    if (parentId == null) return const [];
+    return categories.where((c) => c.parentId == parentId).toList();
+  }
+
+  Set<String> get _matchingCategoryIds {
+    final subId = selectedSubcategoryId;
+    if (subId != null) {
+      return {
+        subId,
+        for (final c in categories)
+          if (c.parentId == subId) c.id,
+      };
+    }
+    final parentId = selectedParentCategoryId;
+    if (parentId != null) {
+      return {
+        parentId,
+        for (final c in categories)
+          if (c.parentId == parentId) c.id,
+      };
+    }
+    return const {};
+  }
 
   Set<String> get businessIdsWithOffers => {
     for (final offer in offers) offer.businessId,
@@ -61,6 +103,7 @@ class MarketState extends Equatable {
   List<Business> get visibleBusinesses {
     final now = DateTime.now();
     final withOffers = businessIdsWithOffers;
+    final allowedCategories = _matchingCategoryIds;
     final query = searchQuery.trim().toLowerCase();
     final result = businesses.where((b) {
       if (query.isNotEmpty &&
@@ -69,7 +112,8 @@ class MarketState extends Equatable {
           !b.address.toLowerCase().contains(query)) {
         return false;
       }
-      if (selectedCategoryId != null && b.categoryId != selectedCategoryId) {
+      if (allowedCategories.isNotEmpty &&
+          !allowedCategories.contains(b.categoryId)) {
         return false;
       }
       if (openNowOnly && b.openingHours.currentRange(now) == null) {
@@ -98,8 +142,10 @@ class MarketState extends Equatable {
     List<MarketCategory>? categories,
     List<Business>? businesses,
     List<HomeOffer>? offers,
-    String? selectedCategoryId,
-    bool clearSelectedCategory = false,
+    String? selectedParentCategoryId,
+    bool clearSelectedParentCategory = false,
+    String? selectedSubcategoryId,
+    bool clearSelectedSubcategory = false,
     String? searchQuery,
     bool? openNowOnly,
     bool? offersOnly,
@@ -118,9 +164,12 @@ class MarketState extends Equatable {
       categories: categories ?? this.categories,
       businesses: businesses ?? this.businesses,
       offers: offers ?? this.offers,
-      selectedCategoryId: clearSelectedCategory
+      selectedParentCategoryId: clearSelectedParentCategory
           ? null
-          : selectedCategoryId ?? this.selectedCategoryId,
+          : selectedParentCategoryId ?? this.selectedParentCategoryId,
+      selectedSubcategoryId: clearSelectedSubcategory
+          ? null
+          : selectedSubcategoryId ?? this.selectedSubcategoryId,
       searchQuery: searchQuery ?? this.searchQuery,
       openNowOnly: openNowOnly ?? this.openNowOnly,
       offersOnly: offersOnly ?? this.offersOnly,
@@ -142,7 +191,8 @@ class MarketState extends Equatable {
     categories,
     businesses,
     offers,
-    selectedCategoryId,
+    selectedParentCategoryId,
+    selectedSubcategoryId,
     searchQuery,
     openNowOnly,
     offersOnly,
