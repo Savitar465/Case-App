@@ -147,6 +147,8 @@ class _BusinessManagementPageState extends State<BusinessManagementPage> {
 
   void _onManage(String label) {
     switch (label) {
+      case _ManageList.info:
+        _openEdit(EditBusinessSection.info);
       case _ManageList.offers:
         _openOffers();
       case _ManageList.products:
@@ -311,11 +313,9 @@ class _Header extends StatelessWidget {
                         business.name,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme
-                            .of(context)
-                            .textTheme
-                            .titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w800),
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -436,8 +436,7 @@ class _MiniStats extends StatelessWidget {
   static String _formatCount(int value) {
     if (value >= 1000) {
       final thousands = value / 1000;
-      return '${thousands.toStringAsFixed(
-          thousands.truncateToDouble() == thousands ? 0 : 1)} mil';
+      return '${thousands.toStringAsFixed(thousands.truncateToDouble() == thousands ? 0 : 1)} mil';
     }
     return '$value';
   }
@@ -537,6 +536,7 @@ class _ManageList extends StatelessWidget {
 
   final ValueChanged<String> onTap;
 
+  static const String info = 'Datos del negocio';
   static const String offers = 'Ofertas activas';
   static const String products = 'Productos';
   static const String services = 'Servicios';
@@ -545,6 +545,7 @@ class _ManageList extends StatelessWidget {
   static const String social = 'Redes sociales y página web';
 
   static const List<_ManageEntry> _entries = [
+    _ManageEntry(Icons.storefront_outlined, info),
     _ManageEntry(Icons.local_fire_department, offers),
     _ManageEntry(Icons.inventory_2_outlined, products),
     _ManageEntry(Icons.room_service_outlined, services),
