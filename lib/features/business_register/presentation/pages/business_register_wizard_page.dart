@@ -703,7 +703,8 @@ class _CompletionStep extends StatelessWidget {
                 ),
                 children: [
                   const TextSpan(
-                    text: 'Tu negocio ya está en Vikus y ahora podrás subir tus ',
+                    text:
+                        'Tu negocio ya está en Vikus y ahora podrás subir tus ',
                   ),
                   TextSpan(
                     text: 'productos',

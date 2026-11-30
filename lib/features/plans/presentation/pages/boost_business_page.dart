@@ -3,14 +3,16 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_palette.dart';
-import '../../../business_register/presentation/pages/business_register_wizard_page.dart';
 import '../../domain/entities/plan.dart';
-import '../../domain/entities/plan_business.dart';
 import '../../domain/repositories/plans_repository.dart';
+import '../../domain/usecases/confirm_payment_use_case.dart';
+import '../../domain/usecases/create_pending_subscription_use_case.dart';
+import '../../domain/usecases/get_active_subscription_use_case.dart';
 import '../../domain/usecases/get_my_businesses_use_case.dart';
 import '../../domain/usecases/get_plans_use_case.dart';
-import '../../domain/usecases/subscribe_business_use_case.dart';
 import '../bloc/plans_cubit.dart';
+import '../widgets/plans_wave_header.dart';
+import 'payment_method_page.dart';
 
 class BoostBusinessPage extends StatelessWidget {
   const BoostBusinessPage({super.key, this.initialBusinessId});
@@ -27,7 +29,9 @@ class BoostBusinessPage extends StatelessWidget {
           PlansCubit(
               getPlans: GetPlansUseCase(repo),
               getMyBusinesses: GetMyBusinessesUseCase(repo),
-              subscribeBusiness: SubscribeBusinessUseCase(repo),
+              createPendingSubscription: CreatePendingSubscriptionUseCase(repo),
+              confirmPayment: ConfirmPaymentUseCase(repo),
+              getActiveSubscription: GetActiveSubscriptionUseCase(repo),
             )
             ..loadPlans()
             ..loadMyBusinesses(preselectedBusinessId: initialBusinessId),
@@ -44,30 +48,46 @@ class _BoostBusinessView extends StatefulWidget {
 }
 
 class _BoostBusinessViewState extends State<_BoostBusinessView> {
-  int? _expandedReasonIndex;
+  late final PageController _pageController;
+  int _currentPage = 1; // Por defecto centrado en Vikus Pro
 
-  void _toggleReason(int index) {
-    setState(() {
-      if (_expandedReasonIndex == index) {
-        _expandedReasonIndex = null;
-      } else {
-        _expandedReasonIndex = index;
-      }
-    });
+  @override
+  void initState() {
+    super.initState();
+    _pageController = PageController(
+      initialPage: _currentPage,
+      viewportFraction: 0.72,
+    );
   }
 
-  void _onContinue(BuildContext context, Plan? selectedPlan) {
-    if (selectedPlan == null) return;
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
 
-    context.read<PlansCubit>().loadMyBusinesses();
+  void _goToPage(int index, List<Plan> plans) {
+    if (index < 0 || index >= plans.length) return;
+    _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+  }
 
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => BlocProvider.value(
-        value: context.read<PlansCubit>(),
-        child: _SelectBusinessSheet(selectedPlan: selectedPlan),
+  void _onSelectPlan(BuildContext context, Plan plan) {
+    if (plan.price <= 0) return;
+
+    final cubit = context.read<PlansCubit>();
+    cubit.selectPlan(plan);
+    cubit.resetPaymentFlow();
+
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => BlocProvider.value(
+          value: cubit,
+          child: PaymentMethodPage(selectedPlan: plan),
+        ),
       ),
     );
   }
@@ -76,33 +96,10 @@ class _BoostBusinessViewState extends State<_BoostBusinessView> {
   Widget build(BuildContext context) {
     return BlocConsumer<PlansCubit, PlansState>(
       listenWhen: (previous, current) =>
-          previous.subscriptionSuccess != current.subscriptionSuccess ||
-          (current.error != null && previous.error != current.error),
+          (current.error != null && previous.error != current.error) ||
+          previous.plans != current.plans,
       listener: (context, state) {
-        if (state.subscriptionSuccess) {
-          ScaffoldMessenger.of(context)
-            ..clearSnackBars()
-            ..showSnackBar(
-              SnackBar(
-                content: Row(
-                  children: [
-                    const Icon(Icons.check_circle, color: Colors.white),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        state.successMessage ?? '¡Suscripción exitosa!',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                  ],
-                ),
-                backgroundColor: AppColors.purple,
-                behavior: SnackBarBehavior.floating,
-                duration: const Duration(seconds: 4),
-              ),
-            );
-          Navigator.of(context).pop(true);
-        } else if (state.error != null) {
+        if (state.error != null) {
           ScaffoldMessenger.of(context)
             ..clearSnackBars()
             ..showSnackBar(
@@ -114,372 +111,131 @@ class _BoostBusinessViewState extends State<_BoostBusinessView> {
             );
           context.read<PlansCubit>().clearError();
         }
-      },
-      builder: (context, state) {
-        return Scaffold(
-          backgroundColor: context.palette.page,
-          appBar: AppBar(
-            backgroundColor: context.palette.page,
-            elevation: 0,
-            leading: IconButton(
-              tooltip: 'Volver',
-              icon: const Icon(Icons.arrow_back_ios_new, size: 20),
-              color: context.palette.textPrimary,
-              onPressed: () => Navigator.of(context).maybePop(),
-            ),
-          ),
-          body: SafeArea(
-            child: Column(
-              children: [
-                Expanded(
-                  child: ListView(
-                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                    children: [
-                      const _VikusProBrandHeader(),
-                      const SizedBox(height: 24),
-                      Text(
-                        '¿Por qué unirme a Pro?',
-                        style: TextStyle(
-                          fontSize: 20,
-                          fontWeight: FontWeight.w800,
-                          color: context.palette.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      _ReasonCard(
-                        index: 0,
-                        icon: Icons.storefront,
-                        title: 'Perfil destacado',
-                        description:
-                            'Tu negocio aparecerá en los primeros lugares de búsqueda y en la sección destacada de la pantalla principal. Multiplica tu visibilidad frente a clientes cercanos listos para comprar.',
-                        isExpanded: _expandedReasonIndex == 0,
-                        onTap: () => _toggleReason(0),
-                      ),
-                      const SizedBox(height: 12),
-                      _ReasonCard(
-                        index: 1,
-                        icon: Icons.local_offer,
-                        title: 'Ofertas ilimitadas',
-                        description:
-                            'Publica todas las promociones, descuentos especiales y ofertas de temporada que desees sin restricciones. Llega a usuarios activos que buscan oportunidades de compra.',
-                        isExpanded: _expandedReasonIndex == 1,
-                        onTap: () => _toggleReason(1),
-                      ),
-                      const SizedBox(height: 12),
-                      _ReasonCard(
-                        index: 2,
-                        icon: Icons.inventory_2_outlined,
-                        title: 'Publica más productos y servicios',
-                        description:
-                            'Amplía tu catálogo sin límite de ítems. Exhibe fotos en alta calidad, descripciones detalladas, precios y categorías para que tus clientes conozcan todo lo que ofreces.',
-                        isExpanded: _expandedReasonIndex == 2,
-                        onTap: () => _toggleReason(2),
-                      ),
-                      const SizedBox(height: 24),
-                      if (state.isLoading)
-                        const Padding(
-                          padding: EdgeInsets.symmetric(vertical: 32),
-                          child: Center(child: CircularProgressIndicator()),
-                        )
-                      else ...[
-                        for (final plan in state.plans) ...[
-                          _PlanCard(
-                            plan: plan,
-                            isSelected: state.selectedPlan?.id == plan.id,
-                            onSelect: () =>
-                                context.read<PlansCubit>().selectPlan(plan),
-                          ),
-                          const SizedBox(height: 12),
-                        ],
-                      ],
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
-                  child: SizedBox(
-                    width: double.infinity,
-                    height: 54,
-                    child: ElevatedButton(
-                      onPressed: state.selectedPlan != null
-                          ? () => _onContinue(context, state.selectedPlan)
-                          : null,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppColors.purple,
-                        foregroundColor: Colors.white,
-                        disabledBackgroundColor: AppColors.purple.withValues(
-                          alpha: 0.4,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(28),
-                        ),
-                        elevation: 0,
-                      ),
-                      child: const Text(
-                        'Continuar',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _SelectBusinessSheet extends StatelessWidget {
-  const _SelectBusinessSheet({required this.selectedPlan});
-
-  final Plan selectedPlan;
-
-  @override
-  Widget build(BuildContext context) {
-    return BlocConsumer<PlansCubit, PlansState>(
-      listener: (context, state) {
-        if (state.subscriptionSuccess) {
-          Navigator.of(context).pop();
+        // Centrar en el plan Pro cuando cargan los planes
+        if (state.plans.isNotEmpty) {
+          final proIdx = state.plans.indexWhere(
+            (p) => p.name.toLowerCase().contains('pro'),
+          );
+          final target = proIdx >= 0 ? proIdx : 0;
+          if (_currentPage != target && _pageController.hasClients) {
+            setState(() => _currentPage = target);
+            _pageController.jumpToPage(target);
+          }
         }
       },
       builder: (context, state) {
-        return Container(
-          decoration: BoxDecoration(
-            color: context.palette.surface,
-            borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
-            boxShadow: [
-              BoxShadow(
-                color: context.palette.shadow,
-                blurRadius: 20,
-                offset: const Offset(0, -4),
-              ),
-            ],
-          ),
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-          ),
-          child: SafeArea(
-            top: false,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const SizedBox(height: 12),
-                Center(
-                  child: Container(
-                    width: 44,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: context.palette.border,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20),
-                  child: Row(
+        final plans = state.plans;
+        final safePage = plans.isEmpty
+            ? 0
+            : _currentPage.clamp(0, plans.length - 1);
+
+        return Scaffold(
+          backgroundColor: context.palette.page,
+          body: Column(
+            children: [
+              const PlansHeader(title: 'Planes Vikus'),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.only(bottom: 24),
+                  child: Column(
                     children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: AppColors.purple.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(
-                          Icons.storefront,
-                          color: AppColors.purple,
-                          size: 22,
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      const SizedBox(height: 8),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
+                        child: Row(
                           children: [
-                            Text(
-                              'Elige tu negocio',
-                              style: TextStyle(
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                                color: context.palette.textPrimary,
+                            _CarouselArrowButton(
+                              icon: Icons.chevron_left_rounded,
+                              enabled: plans.isNotEmpty && safePage > 0,
+                              onTap: () => _goToPage(safePage - 1, plans),
+                            ),
+                            Expanded(
+                              child: Column(
+                                children: [
+                                  Text(
+                                    'Haz crecer tu negocio',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w800,
+                                      color: context.palette.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Elige el plan que mejor se adapte a ti',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      color: context.palette.textSecondary,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(height: 2),
-                            Text(
-                              'Plan ${selectedPlan.name} · ${selectedPlan.price.toInt()} Bs/mes',
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: context.palette.textSecondary,
-                              ),
+                            _CarouselArrowButton(
+                              icon: Icons.chevron_right_rounded,
+                              enabled:
+                                  plans.isNotEmpty &&
+                                  safePage < plans.length - 1,
+                              onTap: () => _goToPage(safePage + 1, plans),
                             ),
                           ],
                         ),
                       ),
-                      IconButton(
-                        icon: const Icon(Icons.close, size: 20),
-                        color: context.palette.textMuted,
-                        onPressed: () => Navigator.of(context).pop(),
-                      ),
-                    ],
-                  ),
-                ),
-                const Divider(height: 24),
-                if (state.isLoadingBusinesses)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 40),
-                    child: Center(
-                      child: CircularProgressIndicator(color: AppColors.purple),
-                    ),
-                  )
-                else if (state.myBusinesses.isEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 24,
-                      vertical: 24,
-                    ),
-                    child: Column(
-                      children: [
-                        Icon(
-                          Icons.store_mall_directory_outlined,
-                          size: 48,
-                          color: context.palette.textMuted,
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          'No tienes negocios registrados',
-                          style: TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: context.palette.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Registra tu negocio para poder adquirir una suscripción ViKuS Pro y disfrutar de todos sus beneficios.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: context.palette.textSecondary,
-                            height: 1.4,
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        ElevatedButton.icon(
-                          onPressed: () {
-                            final navigator = Navigator.of(context);
-                            navigator.pop();
-                            navigator.push<Object?>(
-                              MaterialPageRoute<Object?>(
-                                builder: (_) =>
-                                    const BusinessRegisterWizardPage(),
-                              ),
-                            );
-                          },
-                          icon: const Icon(Icons.add_business, size: 18),
-                          label: const Text('Registrar negocio'),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppColors.purple,
-                            foregroundColor: Colors.white,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(20),
+                      const SizedBox(height: 16),
+
+                      if (state.isLoading && plans.isEmpty)
+                        const SizedBox(
+                          height: 410,
+                          child: Center(
+                            child: CircularProgressIndicator(
+                              color: AppColors.purple,
                             ),
                           ),
-                        ),
-                      ],
-                    ),
-                  )
-                else
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Selecciona el negocio al que deseas activar el plan:',
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            color: context.palette.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        ConstrainedBox(
-                          constraints: const BoxConstraints(maxHeight: 280),
-                          child: ListView.separated(
-                            shrinkWrap: true,
-                            itemCount: state.myBusinesses.length,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 10),
+                        )
+                      else ...[
+                        SizedBox(
+                          height: 430,
+                          child: PageView.builder(
+                            controller: _pageController,
+                            itemCount: plans.length,
+                            onPageChanged: (index) {
+                              setState(() => _currentPage = index);
+                              context.read<PlansCubit>().selectPlan(
+                                plans[index],
+                              );
+                            },
                             itemBuilder: (context, index) {
-                              final business = state.myBusinesses[index];
-                              final isSelected =
-                                  state.selectedBusiness?.id == business.id;
-
-                              return _BusinessChoiceTile(
-                                business: business,
-                                isSelected: isSelected,
-                                onSelect: () => context
-                                    .read<PlansCubit>()
-                                    .selectBusiness(business),
+                              final plan = plans[index];
+                              final isFocused = index == safePage;
+                              return AnimatedScale(
+                                scale: isFocused ? 1.0 : 0.9,
+                                duration: const Duration(milliseconds: 220),
+                                curve: Curves.easeOutCubic,
+                                child: _PlanCarouselCard(
+                                  plan: plan,
+                                  isFocused: isFocused,
+                                  onSelect: () => _onSelectPlan(context, plan),
+                                ),
                               );
                             },
                           ),
                         ),
-                        const SizedBox(height: 20),
-                        SizedBox(
-                          width: double.infinity,
-                          height: 52,
-                          child: ElevatedButton(
-                            onPressed:
-                                (state.selectedBusiness != null &&
-                                    !state.isSubscribing)
-                                ? () => context
-                                      .read<PlansCubit>()
-                                      .subscribeSelectedBusiness()
-                                : null,
-                            style: ElevatedButton.styleFrom(
-                              backgroundColor: AppColors.purple,
-                              foregroundColor: Colors.white,
-                              disabledBackgroundColor: AppColors.purple
-                                  .withValues(alpha: 0.4),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(26),
-                              ),
-                              elevation: 0,
-                            ),
-                            child: state.isSubscribing
-                                ? const SizedBox(
-                                    width: 22,
-                                    height: 22,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.5,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : Text(
-                                    state.selectedBusiness != null
-                                        ? 'Activar ViKuS Pro para ${state.selectedBusiness!.name}'
-                                        : 'Selecciona un negocio',
-                                    style: const TextStyle(
-                                      fontSize: 15,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                          ),
+                        const SizedBox(height: 12),
+                        _CarouselDots(
+                          count: plans.length,
+                          currentIndex: safePage,
                         ),
                       ],
-                    ),
+
+                      const SizedBox(height: 22),
+                      const _VisibilityFooter(),
+                    ],
                   ),
-              ],
-            ),
+                ),
+              ),
+            ],
           ),
         );
       },
@@ -487,127 +243,40 @@ class _SelectBusinessSheet extends StatelessWidget {
   }
 }
 
-class _BusinessChoiceTile extends StatelessWidget {
-  const _BusinessChoiceTile({
-    required this.business,
-    required this.isSelected,
-    required this.onSelect,
+class _CarouselArrowButton extends StatelessWidget {
+  const _CarouselArrowButton({
+    required this.icon,
+    required this.enabled,
+    required this.onTap,
   });
 
-  final PlanBusiness business;
-  final bool isSelected;
-  final VoidCallback onSelect;
+  final IconData icon;
+  final bool enabled;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 180),
-      decoration: BoxDecoration(
-        color: isSelected
-            ? AppColors.purple.withValues(alpha: 0.08)
-            : context.palette.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isSelected ? AppColors.purple : context.palette.border,
-          width: isSelected ? 2 : 1,
-        ),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          onTap: onSelect,
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            child: Row(
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    color: AppColors.purple.withValues(alpha: 0.12),
-                    child:
-                        business.imageUrl != null &&
-                            business.imageUrl!.isNotEmpty
-                        ? Image.network(
-                            business.imageUrl!,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const Icon(
-                              Icons.storefront,
-                              color: AppColors.purple,
-                              size: 22,
-                            ),
-                          )
-                        : const Icon(
-                            Icons.storefront,
-                            color: AppColors.purple,
-                            size: 22,
-                          ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              business.name,
-                              style: TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w700,
-                                color: context.palette.textPrimary,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (business.isPro) ...[
-                            const SizedBox(width: 6),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 2,
-                              ),
-                              decoration: BoxDecoration(
-                                color: AppColors.purple.withValues(alpha: 0.18),
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: const Text(
-                                'Pro Activo',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.purple,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                      if (business.address.isNotEmpty) ...[
-                        const SizedBox(height: 3),
-                        Text(
-                          business.address,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: context.palette.textSecondary,
-                          ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 10),
-                _CustomRadio(isSelected: isSelected),
-              ],
-            ),
+    return Material(
+      color: context.palette.surface,
+      shape: const CircleBorder(),
+      elevation: enabled ? 2 : 0,
+      shadowColor: context.palette.shadow,
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        customBorder: const CircleBorder(),
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(color: context.palette.border),
+          ),
+          child: Icon(
+            icon,
+            size: 22,
+            color: enabled
+                ? context.palette.textPrimary
+                : context.palette.textMuted.withValues(alpha: 0.4),
           ),
         ),
       ),
@@ -615,330 +284,373 @@ class _BusinessChoiceTile extends StatelessWidget {
   }
 }
 
-class _VikusProBrandHeader extends StatelessWidget {
-  const _VikusProBrandHeader();
+class _PlanCarouselCard extends StatelessWidget {
+  const _PlanCarouselCard({
+    required this.plan,
+    required this.isFocused,
+    required this.onSelect,
+  });
+
+  final Plan plan;
+  final bool isFocused;
+  final VoidCallback onSelect;
+
+  _PlanVisualSpec _specFor(Plan plan) {
+    final lower = plan.name.toLowerCase();
+    if (lower.contains('premium')) {
+      return const _PlanVisualSpec(
+        icon: Icons.workspace_premium_rounded,
+        iconColor: Color(0xFFFFB400),
+        iconBg: Color(0xFFFFF4D6),
+        isPopular: false,
+        isFree: false,
+        features: [
+          'Hasta 4 negocios',
+          '40 productos o servicios por negocio',
+          'Perfil destacado',
+          'Ofertas destacadas',
+          'Soporte prioritario',
+        ],
+      );
+    }
+    if (lower.contains('pro')) {
+      return const _PlanVisualSpec(
+        icon: Icons.rocket_launch_rounded,
+        iconColor: Color(0xFF7B2CBF),
+        iconBg: Color(0xFFF3E8FF),
+        isPopular: true,
+        isFree: false,
+        features: [
+          'Hasta 2 negocios',
+          '30 productos o servicios por negocio',
+          'Perfil destacado',
+          'Ofertas destacadas',
+          'Mayor visibilidad en resultados',
+        ],
+      );
+    }
+    return const _PlanVisualSpec(
+      icon: Icons.storefront_rounded,
+      iconColor: Color(0xFF7B2CBF),
+      iconBg: Color(0xFFF3E8FF),
+      isPopular: false,
+      isFree: true,
+      features: [
+        '1 negocio',
+        'Hasta 10 productos o servicios',
+        'Perfil del negocio',
+        'Ofertas',
+        'Ubicación en el mapa',
+      ],
+    );
+  }
+
+  String _formatPrice(double price) {
+    if (price <= 0) return 'Bs 0';
+    if (price == price.truncateToDouble()) {
+      return 'Bs ${price.toInt()}';
+    }
+    return 'Bs ${price.toStringAsFixed(2).replaceAll('.', ',')}';
+  }
 
   @override
   Widget build(BuildContext context) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+    final spec = _specFor(plan);
+    final highlightBorder = spec.isPopular || isFocused;
+
+    return Stack(
+      clipBehavior: Clip.none,
+      alignment: Alignment.topCenter,
       children: [
         Container(
-          width: 44,
-          height: 44,
+          margin: const EdgeInsets.only(top: 14, left: 4, right: 4, bottom: 4),
+          padding: const EdgeInsets.fromLTRB(18, 22, 18, 16),
           decoration: BoxDecoration(
-            color: AppColors.purple,
-            borderRadius: BorderRadius.circular(12),
+            color: context.palette.surface,
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(
+              color: highlightBorder
+                  ? const Color(0xFF7B2CBF)
+                  : context.palette.border,
+              width: highlightBorder ? 2 : 1,
+            ),
             boxShadow: [
               BoxShadow(
-                color: AppColors.purple.withValues(alpha: 0.4),
-                blurRadius: 10,
-                offset: const Offset(0, 3),
+                color: highlightBorder
+                    ? AppColors.purple.withValues(alpha: 0.16)
+                    : context.palette.shadow,
+                blurRadius: highlightBorder ? 18 : 8,
+                offset: const Offset(0, 6),
               ),
             ],
           ),
-          child: const Icon(Icons.storefront, color: Colors.white, size: 24),
+          child: Column(
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      color: spec.iconBg,
+                      shape: BoxShape.circle,
+                    ),
+                    child: Icon(spec.icon, color: spec.iconColor, size: 24),
+                  ),
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      plan.name,
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: context.palette.textPrimary,
+                      ),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(
+                _formatPrice(plan.price),
+                style: TextStyle(
+                  fontSize: 30,
+                  fontWeight: FontWeight.w900,
+                  color: context.palette.textPrimary,
+                  height: 1.05,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                spec.isFree ? 'Gratis' : '/ mes',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: context.palette.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 14),
+              Expanded(
+                child: ListView.separated(
+                  physics: const NeverScrollableScrollPhysics(),
+                  itemCount: spec.features.length,
+                  separatorBuilder: (_, __) => const SizedBox(height: 8),
+                  itemBuilder: (context, idx) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Padding(
+                          padding: EdgeInsets.only(top: 1),
+                          child: Icon(
+                            Icons.check_circle_rounded,
+                            color: Color(0xFF7B2CBF),
+                            size: 16,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            spec.features[idx],
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              height: 1.25,
+                              color: context.palette.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                height: 44,
+                child: spec.isPopular
+                    ? ElevatedButton(
+                        onPressed: onSelect,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF7B2CBF),
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(22),
+                          ),
+                        ),
+                        child: const Text(
+                          'Seleccionar plan',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      )
+                    : OutlinedButton(
+                        onPressed: spec.isFree ? null : onSelect,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFF7B2CBF),
+                          disabledForegroundColor: const Color(
+                            0xFF7B2CBF,
+                          ).withValues(alpha: 0.7),
+                          side: BorderSide(
+                            color: spec.isFree
+                                ? const Color(
+                                    0xFF7B2CBF,
+                                  ).withValues(alpha: 0.45)
+                                : const Color(0xFF7B2CBF),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(22),
+                          ),
+                        ),
+                        child: Text(
+                          spec.isFree ? 'Tu plan actual' : 'Seleccionar plan',
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(width: 12),
-        RichText(
-          text: TextSpan(
-            style: TextStyle(
-              fontSize: 28,
-              fontWeight: FontWeight.w900,
-              color: context.palette.textPrimary,
-              letterSpacing: -0.5,
+        if (spec.isPopular)
+          Positioned(
+            top: 2,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+              decoration: BoxDecoration(
+                color: const Color(0xFF7B2CBF),
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: [
+                  BoxShadow(
+                    color: const Color(0xFF7B2CBF).withValues(alpha: 0.35),
+                    blurRadius: 8,
+                    offset: const Offset(0, 2),
+                  ),
+                ],
+              ),
+              child: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.star_rounded, color: Colors.white, size: 14),
+                  SizedBox(width: 4),
+                  Text(
+                    'Más popular',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ],
+              ),
             ),
-            children: const [
-              TextSpan(text: 'ViKuS '),
-              TextSpan(
-                text: 'Pro',
-                style: TextStyle(color: AppColors.purple),
-              ),
-            ],
           ),
-        ),
       ],
     );
   }
 }
 
-class _ReasonCard extends StatelessWidget {
-  const _ReasonCard({
-    required this.index,
+class _PlanVisualSpec {
+  const _PlanVisualSpec({
     required this.icon,
-    required this.title,
-    required this.description,
-    required this.isExpanded,
-    required this.onTap,
+    required this.iconColor,
+    required this.iconBg,
+    required this.isPopular,
+    required this.isFree,
+    required this.features,
   });
 
-  final int index;
   final IconData icon;
-  final String title;
-  final String description;
-  final bool isExpanded;
-  final VoidCallback onTap;
+  final Color iconColor;
+  final Color iconBg;
+  final bool isPopular;
+  final bool isFree;
+  final List<String> features;
+}
+
+class _CarouselDots extends StatelessWidget {
+  const _CarouselDots({required this.count, required this.currentIndex});
+
+  final int count;
+  final int currentIndex;
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 240),
-      curve: Curves.easeInOut,
-      decoration: BoxDecoration(
-        color: context.palette.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isExpanded
-              ? AppColors.purple.withValues(alpha: 0.5)
-              : context.palette.border,
-          width: isExpanded ? 1.5 : 1,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: context.palette.shadow,
-            blurRadius: 8,
-            offset: const Offset(0, 2),
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: List.generate(count, (i) {
+        final active = i == currentIndex;
+        return AnimatedContainer(
+          duration: const Duration(milliseconds: 200),
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: active
+                ? const Color(0xFF7B2CBF)
+                : AppColors.purple.withValues(alpha: 0.25),
           ),
-        ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        );
+      }),
+    );
+  }
+}
+
+class _VisibilityFooter extends StatelessWidget {
+  const _VisibilityFooter();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Row(
+        children: [
+          Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(
+              color: AppColors.purple.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(
+              Icons.trending_up_rounded,
+              color: Color(0xFF7B2CBF),
+              size: 28,
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: AppColors.purple.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Icon(icon, color: AppColors.purple, size: 20),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: context.palette.textPrimary,
-                        ),
-                      ),
-                    ),
-                    AnimatedRotation(
-                      turns: isExpanded ? 0.25 : 0,
-                      duration: const Duration(milliseconds: 200),
-                      child: Icon(
-                        Icons.chevron_right,
-                        color: isExpanded
-                            ? AppColors.purple
-                            : context.palette.textMuted,
-                      ),
-                    ),
-                  ],
-                ),
-                if (isExpanded) ...[
-                  const SizedBox(height: 10),
-                  Padding(
-                    padding: const EdgeInsets.only(
-                      left: 54,
-                      right: 8,
-                      bottom: 6,
-                    ),
-                    child: Text(
-                      description,
-                      style: TextStyle(
-                        fontSize: 13,
-                        height: 1.45,
-                        color: context.palette.textSecondary,
-                      ),
-                    ),
+                Text(
+                  'Más visibilidad, más clientes',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: context.palette.textPrimary,
                   ),
-                ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Con Vikus, llega a más personas y destaca entre los negocios de tu zona.',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.35,
+                    color: context.palette.textSecondary,
+                  ),
+                ),
               ],
             ),
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PlanCard extends StatelessWidget {
-  const _PlanCard({
-    required this.plan,
-    required this.isSelected,
-    required this.onSelect,
-  });
-
-  final Plan plan;
-  final bool isSelected;
-  final VoidCallback onSelect;
-
-  String _formatSubtitle(Plan plan) {
-    final lower = plan.name.toLowerCase();
-    final priceStr = plan.price.toInt().toString();
-    if (lower.contains('mensual') || lower == 'mes') {
-      return '$priceStr Bs/mes';
-    } else if (lower.contains('trimestral') || lower.contains('3 meses')) {
-      return '$priceStr Bs/3 meses';
-    } else if (lower.contains('anual') || lower == 'año') {
-      return '$priceStr Bs/Anual';
-    }
-    return '$priceStr Bs';
-  }
-
-  String? _badgeText(Plan plan) {
-    final lower = plan.name.toLowerCase();
-    if (lower.contains('mensual') || lower == 'mes') {
-      return 'Más popular';
-    } else if (lower.contains('trimestral')) {
-      return 'Ahorra 7%';
-    } else if (lower.contains('anual')) {
-      return 'Ahorra 17%';
-    }
-    return null;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final badge = _badgeText(plan);
-    final isPopular = badge == 'Más popular';
-
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 200),
-      decoration: BoxDecoration(
-        color: isSelected
-            ? AppColors.purple.withValues(alpha: 0.08)
-            : context.palette.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: isSelected ? AppColors.purple : context.palette.border,
-          width: isSelected ? 2 : 1,
-        ),
-        boxShadow: [
-          if (isSelected)
-            BoxShadow(
-              color: AppColors.purple.withValues(alpha: 0.18),
-              blurRadius: 10,
-              offset: const Offset(0, 3),
-            )
-          else
-            BoxShadow(
-              color: context.palette.shadow,
-              blurRadius: 6,
-              offset: const Offset(0, 2),
-            ),
         ],
-      ),
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(16),
-        child: InkWell(
-          onTap: onSelect,
-          borderRadius: BorderRadius.circular(16),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-            child: Row(
-              children: [
-                _CustomRadio(isSelected: isSelected),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        plan.name,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: context.palette.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        _formatSubtitle(plan),
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: context.palette.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                if (badge != null)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: isPopular
-                          ? AppColors.purple
-                          : AppColors.purple.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Text(
-                      badge,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: isPopular ? Colors.white : AppColors.purple,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CustomRadio extends StatelessWidget {
-  const _CustomRadio({required this.isSelected});
-
-  final bool isSelected;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 22,
-      height: 22,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(
-          color: isSelected ? AppColors.purple : context.palette.textMuted,
-          width: 2,
-        ),
-        color: isSelected ? AppColors.purple : Colors.transparent,
-      ),
-      child: isSelected ? const Center(child: ContainerDot()) : null,
-    );
-  }
-}
-
-class ContainerDot extends StatelessWidget {
-  const ContainerDot({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 8,
-      height: 8,
-      decoration: const BoxDecoration(
-        color: Colors.white,
-        shape: BoxShape.circle,
       ),
     );
   }

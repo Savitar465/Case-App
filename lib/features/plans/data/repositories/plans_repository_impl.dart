@@ -40,23 +40,73 @@ class PlansRepositoryImpl implements PlansRepository {
   }
 
   @override
-  Future<ProSubscription> subscribeBusiness({
-    required String businessId,
+  Future<ProSubscription> createPendingSubscription({
+    String? businessId,
     required Plan plan,
+    required SubscriptionDuration duration,
   }) async {
     try {
-      return await _remote.subscribeBusiness(
+      return await _remote.createPendingSubscription(
         businessId: businessId,
         planId: plan.id,
-        priceBought: plan.price,
+        priceBought: _priceForDuration(plan.price, duration),
+        duration: duration,
       );
     } catch (error) {
       developer.log(
-        'Plans: subscribeBusiness failed for $businessId and plan ${plan.id}',
+        'Plans: createPendingSubscription failed — business=$businessId plan=${plan.id}',
         name: 'plans.data',
         error: error,
       );
       throw _mapInfraError(error);
+    }
+  }
+
+  @override
+  Future<ProSubscription> confirmPayment({
+    required String subscriptionId,
+    required PaymentMethod method,
+  }) async {
+    try {
+      return await _remote.confirmPayment(
+        subscriptionId: subscriptionId,
+        method: method,
+      );
+    } catch (error) {
+      developer.log(
+        'Plans: confirmPayment failed — subscription=$subscriptionId',
+        name: 'plans.data',
+        error: error,
+      );
+      throw _mapInfraError(error);
+    }
+  }
+
+  @override
+  Future<ProSubscription?> getActiveSubscription() async {
+    try {
+      return await _remote.fetchActiveSubscription();
+    } catch (error) {
+      developer.log(
+        'Plans: getActiveSubscription failed',
+        name: 'plans.data',
+        error: error,
+      );
+      throw _mapInfraError(error);
+    }
+  }
+
+  // ─── Helpers ──────────────────────────────────────────────────────────────
+
+  /// Precio ajustado por duración (descuentos: 17% trimestral, 33% anual).
+  double _priceForDuration(double monthly, SubscriptionDuration duration) {
+    switch (duration) {
+      case SubscriptionDuration.quarterly:
+        return double.parse((monthly * 3 * 0.83).toStringAsFixed(2));
+      case SubscriptionDuration.annual:
+        return double.parse((monthly * 12 * 0.67).toStringAsFixed(2));
+      case SubscriptionDuration.monthly:
+        return monthly;
     }
   }
 

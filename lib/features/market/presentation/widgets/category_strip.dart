@@ -22,52 +22,52 @@ class CategoryStrip extends StatelessWidget {
       final subcategories = state.currentSubcategories;
       if (subcategories.isEmpty) return const SizedBox.shrink();
 
+      return SizedBox(
+        height: 88,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          children: [
+            for (final category in subcategories)
+              _CategoryTile(
+                label: category.nameEs,
+                style: CategoryStyle.of(category),
+                selected: category.id == state.selectedSubcategoryId,
+                onTap: () => cubit.selectSubcategory(category.id),
+              ),
+          ],
+        ),
+      );
+    }
+
+    final categories = state.rootCategories
+        .where((c) => c.name != 'Otros')
+        .toList();
+    final visible = categories.take(_visibleCount).toList();
+
     return SizedBox(
       height: 88,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 10),
         children: [
-          for (final category in subcategories)
+          for (final category in visible)
             _CategoryTile(
               label: category.nameEs,
               style: CategoryStyle.of(category),
-              selected: category.id == state.selectedSubcategoryId,
-              onTap: () => cubit.selectSubcategory(category.id),
+              selected: false,
+              onTap: () => cubit.selectParentCategory(category.id),
+            ),
+          if (categories.length > _visibleCount)
+            _CategoryTile(
+              label: 'Ver más',
+              style: const CategoryStyle(Icons.grid_view_rounded, Colors.grey),
+              selected: false,
+              onTap: () => _showAll(context, categories),
             ),
         ],
       ),
     );
-  }
-
-  final categories = state.rootCategories
-      .where((c) => c.name != 'Otros')
-      .toList();
-  final visible = categories.take(_visibleCount).toList();
-
-  return SizedBox(
-    height: 88,
-    child: ListView(
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 10),
-      children: [
-        for (final category in visible)
-          _CategoryTile(
-            label: category.nameEs,
-            style: CategoryStyle.of(category),
-            selected: false,
-            onTap: () => cubit.selectParentCategory(category.id),
-          ),
-        if (categories.length > _visibleCount)
-          _CategoryTile(
-            label: 'Ver más',
-            style: const CategoryStyle(Icons.grid_view_rounded, Colors.grey),
-            selected: false,
-            onTap: () => _showAll(context, categories),
-          ),
-      ],
-    ),
-  );
   }
 
   void _showAll(BuildContext context, List<MarketCategory> categories) {
@@ -127,18 +127,12 @@ class CategoryStyle {
   /// Maps the category's key or DB `icon` hex code point to a vibrant style.
   static CategoryStyle of(MarketCategory category) {
     final mapped = switch (category.name.toLowerCase()) {
-      'food' || 'comida' => const CategoryStyle(
-        Icons.lunch_dining,
-        Color(0xFFFF8A00),
-      ),
-      'education' || 'educacion' => const CategoryStyle(
-        Icons.school,
-        Color(0xFF3949AB),
-      ),
-      'health' || 'salud' => const CategoryStyle(
-        Icons.monitor_heart,
-        Color(0xFFE53935),
-      ),
+      'food' ||
+      'comida' => const CategoryStyle(Icons.lunch_dining, Color(0xFFFF8A00)),
+      'education' ||
+      'educacion' => const CategoryStyle(Icons.school, Color(0xFF3949AB)),
+      'health' ||
+      'salud' => const CategoryStyle(Icons.monitor_heart, Color(0xFFE53935)),
       'entertainment' || 'entretenimiento' => const CategoryStyle(
         Icons.movie_filter,
         Color(0xFFD81B60),
@@ -147,26 +141,16 @@ class CategoryStyle {
         Icons.fitness_center,
         Color(0xFF00897B),
       ),
-      'technology' || 'tecnologia' => const CategoryStyle(
-        Icons.devices,
-        Color(0xFF0288D1),
-      ),
-      'travel' || 'viajes' => const CategoryStyle(
-        Icons.flight,
-        Color(0xFF039BE5),
-      ),
-      'music' || 'musica' => const CategoryStyle(
-        Icons.music_note,
-        Color(0xFF8E24AA),
-      ),
-      'shopping' || 'compras' => const CategoryStyle(
-        Icons.shopping_bag,
-        Color(0xFFEF6C00),
-      ),
-      'finance' || 'finanzas' => const CategoryStyle(
-        Icons.savings,
-        Color(0xFF2E7D32),
-      ),
+      'technology' ||
+      'tecnologia' => const CategoryStyle(Icons.devices, Color(0xFF0288D1)),
+      'travel' ||
+      'viajes' => const CategoryStyle(Icons.flight, Color(0xFF039BE5)),
+      'music' ||
+      'musica' => const CategoryStyle(Icons.music_note, Color(0xFF8E24AA)),
+      'shopping' ||
+      'compras' => const CategoryStyle(Icons.shopping_bag, Color(0xFFEF6C00)),
+      'finance' ||
+      'finanzas' => const CategoryStyle(Icons.savings, Color(0xFF2E7D32)),
       _ => null,
     };
     if (mapped != null) return mapped;

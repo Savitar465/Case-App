@@ -489,10 +489,7 @@ class _CategoryPicker extends StatelessWidget {
     final selected = state.draft?.category;
     final subcategories = state.categories.where((c) => !c.isRoot).toList();
     final categories = subcategories.isNotEmpty
-        ? [
-            if (selected != null && selected.isRoot) selected,
-            ...subcategories,
-          ]
+        ? [if (selected != null && selected.isRoot) selected, ...subcategories]
         : [?selected];
     return SizedBox(
       height: 120,

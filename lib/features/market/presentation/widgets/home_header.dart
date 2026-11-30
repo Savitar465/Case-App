@@ -68,8 +68,7 @@ class HomeHeader extends StatelessWidget {
                 ),
               ),
             ),
-          ]
-          else ...[
+          ] else ...[
             InkWell(
               borderRadius: BorderRadius.circular(20),
               onTap: onLocationTap,
