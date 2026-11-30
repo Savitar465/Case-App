@@ -225,112 +225,119 @@ class _HomeViewState extends State<_HomeView> {
                 hasOffer: withOffers.contains(business.id),
               );
 
-              return CustomScrollView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: HomeHeader(
-                      onLocationTap: () => showCitySelectionSheet(
-                        context: context,
-                        onUseCurrentLocation: () =>
-                            _locate(userInitiated: true),
-                      ),
-                    ),
-                  ),
-                  const SliverToBoxAdapter(child: HomeSearchField()),
-                  const SliverToBoxAdapter(child: SizedBox(height: 8)),
-                  const SliverToBoxAdapter(child: CategoryStrip()),
-                  if (state.offers.isNotEmpty) ...[
-                    const SliverToBoxAdapter(
-                      child: HomeSectionTitle(
-                        title: 'Ofertas cerca de ti',
-                        icon: Icons.local_fire_department,
-                        iconColor: AppColors.flame,
-                      ),
-                    ),
+              return PopScope(
+                canPop: state.selectedParentCategoryId == null,
+                onPopInvokedWithResult: (didPop, _) {
+                  if (!didPop) cubit.exitParentCategory();
+                },
+                child: CustomScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
                     SliverToBoxAdapter(
-                      child: OffersCarousel(offers: state.offers),
-                    ),
-                  ],
-                  const SliverToBoxAdapter(child: SizedBox(height: 16)),
-                  SliverToBoxAdapter(
-                    child: FilterChipsRow(
-                      onDistanceUnavailable: () => _locate(userInitiated: true),
-                    ),
-                  ),
-                  const SliverToBoxAdapter(
-                    child: HomeSectionTitle(
-                      title: 'Negocios cerca de ti',
-                      icon: Icons.location_on,
-                      iconColor: AppColors.offerRed,
-                    ),
-                  ),
-                  if (state.isLoading && state.businesses.isEmpty)
-                    const SliverToBoxAdapter(
-                      child: Padding(
-                        padding: EdgeInsets.all(32),
-                        child: Center(
-                          child: CircularProgressIndicator(
-                            color: AppColors.purple,
-                          ),
+                      child: HomeHeader(
+                        onLocationTap: () => showCitySelectionSheet(
+                          context: context,
+                          onUseCurrentLocation: () =>
+                              _locate(userInitiated: true),
                         ),
                       ),
-                    )
-                  else if (visible.isEmpty)
-                    SliverToBoxAdapter(
-                      child: _EmptyResults(
-                        hasFilters:
-                            state.hasActiveFilters ||
-                            state.searchQuery.isNotEmpty,
-                        onClear: state.hasActiveFilters
-                            ? cubit.clearFilters
-                            : null,
-                      ),
-                    )
-                  else ...[
-                    SliverList.list(
-                      children: [
-                        for (final business in visible.take(_nearbyCount))
-                          nearbyCard(business),
-                      ],
                     ),
-                    if (featured.isNotEmpty) ...[
+                    const SliverToBoxAdapter(child: HomeSearchField()),
+                    const SliverToBoxAdapter(child: SizedBox(height: 8)),
+                    const SliverToBoxAdapter(child: CategoryStrip()),
+                    if (state.offers.isNotEmpty) ...[
                       const SliverToBoxAdapter(
                         child: HomeSectionTitle(
-                          title: 'Negocios destacados',
-                          trailing: _ProBadge(),
+                          title: 'Ofertas cerca de ti',
+                          icon: Icons.local_fire_department,
+                          iconColor: AppColors.flame,
                         ),
                       ),
                       SliverToBoxAdapter(
-                        child: SizedBox(
-                          height: 198,
-                          child: ListView.separated(
-                            scrollDirection: Axis.horizontal,
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                            itemCount: featured.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(width: 12),
-                            itemBuilder: (context, index) =>
-                                FeaturedBusinessCard(
-                                  business: featured[index],
-                                  distanceMeters: state.distanceTo(
-                                    featured[index],
-                                  ),
-                                ),
+                        child: OffersCarousel(offers: state.offers),
+                      ),
+                    ],
+                    const SliverToBoxAdapter(child: SizedBox(height: 16)),
+                    SliverToBoxAdapter(
+                      child: FilterChipsRow(
+                        onDistanceUnavailable: () =>
+                            _locate(userInitiated: true),
+                      ),
+                    ),
+                    const SliverToBoxAdapter(
+                      child: HomeSectionTitle(
+                        title: 'Negocios cerca de ti',
+                        icon: Icons.location_on,
+                        iconColor: AppColors.offerRed,
+                      ),
+                    ),
+                    if (state.isLoading && state.businesses.isEmpty)
+                      const SliverToBoxAdapter(
+                        child: Padding(
+                          padding: EdgeInsets.all(32),
+                          child: Center(
+                            child: CircularProgressIndicator(
+                              color: AppColors.purple,
+                            ),
                           ),
                         ),
+                      )
+                    else if (visible.isEmpty)
+                      SliverToBoxAdapter(
+                        child: _EmptyResults(
+                          hasFilters:
+                              state.hasActiveFilters ||
+                              state.searchQuery.isNotEmpty,
+                          onClear: state.hasActiveFilters
+                              ? cubit.clearFilters
+                              : null,
+                        ),
+                      )
+                    else ...[
+                      SliverList.list(
+                        children: [
+                          for (final business in visible.take(_nearbyCount))
+                            nearbyCard(business),
+                        ],
                       ),
-                      const SliverToBoxAdapter(child: SizedBox(height: 16)),
-                    ],
-                    SliverList.list(
-                      children: [
-                        for (final business in visible.skip(_nearbyCount))
-                          nearbyCard(business),
+                      if (featured.isNotEmpty) ...[
+                        const SliverToBoxAdapter(
+                          child: HomeSectionTitle(
+                            title: 'Negocios destacados',
+                            trailing: _ProBadge(),
+                          ),
+                        ),
+                        SliverToBoxAdapter(
+                          child: SizedBox(
+                            height: 198,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                              itemCount: featured.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(width: 12),
+                              itemBuilder: (context, index) =>
+                                  FeaturedBusinessCard(
+                                    business: featured[index],
+                                    distanceMeters: state.distanceTo(
+                                      featured[index],
+                                    ),
+                                  ),
+                            ),
+                          ),
+                        ),
+                        const SliverToBoxAdapter(child: SizedBox(height: 16)),
                       ],
-                    ),
+                      SliverList.list(
+                        children: [
+                          for (final business in visible.skip(_nearbyCount))
+                            nearbyCard(business),
+                        ],
+                      ),
+                    ],
+                    const SliverToBoxAdapter(child: SizedBox(height: 24)),
                   ],
-                  const SliverToBoxAdapter(child: SizedBox(height: 24)),
-                ],
+                ),
               );
             },
           ),

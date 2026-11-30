@@ -94,7 +94,7 @@ class _HomeSearchFieldState extends State<HomeSearchField> {
         cubit.search(business.name);
       case CategorySuggestion(:final category):
         _controller.text = category.nameEs;
-        cubit.selectCategory(category.id);
+        cubit.selectCategoryFromSearch(category);
         cubit.search('');
     }
     _focusNode.unfocus();

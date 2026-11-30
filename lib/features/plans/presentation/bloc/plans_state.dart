@@ -8,7 +8,12 @@ class PlansState extends Equatable {
     this.isLoadingBusinesses = false,
     this.myBusinesses = const [],
     this.selectedBusiness,
-    this.isSubscribing = false,
+    this.selectedDuration = SubscriptionDuration.monthly,
+    this.selectedPaymentMethod = PaymentMethod.qr,
+    // Flujo de pago
+    this.isCreatingSubscription = false,
+    this.pendingSubscription,
+    this.isConfirmingPayment = false,
     this.subscriptionSuccess = false,
     this.successMessage,
     this.error,
@@ -20,10 +25,32 @@ class PlansState extends Equatable {
   final bool isLoadingBusinesses;
   final List<PlanBusiness> myBusinesses;
   final PlanBusiness? selectedBusiness;
-  final bool isSubscribing;
+  final SubscriptionDuration selectedDuration;
+  final PaymentMethod selectedPaymentMethod;
+  // Flujo de pago
+  final bool isCreatingSubscription;
+  final ProSubscription? pendingSubscription;
+  final bool isConfirmingPayment;
   final bool subscriptionSuccess;
   final String? successMessage;
   final String? error;
+
+  /// Precio calculado según el plan y la duración seleccionados.
+  double get effectivePrice {
+    if (selectedPlan == null) return 0;
+    switch (selectedDuration) {
+      case SubscriptionDuration.quarterly:
+        return double.parse(
+          (selectedPlan!.price * 3 * 0.83).toStringAsFixed(2),
+        );
+      case SubscriptionDuration.annual:
+        return double.parse(
+          (selectedPlan!.price * 12 * 0.67).toStringAsFixed(2),
+        );
+      case SubscriptionDuration.monthly:
+        return selectedPlan!.price;
+    }
+  }
 
   PlansState copyWith({
     bool? isLoading,
@@ -33,7 +60,12 @@ class PlansState extends Equatable {
     List<PlanBusiness>? myBusinesses,
     PlanBusiness? selectedBusiness,
     bool clearSelectedBusiness = false,
-    bool? isSubscribing,
+    SubscriptionDuration? selectedDuration,
+    PaymentMethod? selectedPaymentMethod,
+    bool? isCreatingSubscription,
+    ProSubscription? pendingSubscription,
+    bool clearPendingSubscription = false,
+    bool? isConfirmingPayment,
     bool? subscriptionSuccess,
     String? successMessage,
     bool clearSuccess = false,
@@ -49,7 +81,15 @@ class PlansState extends Equatable {
       selectedBusiness: clearSelectedBusiness
           ? null
           : selectedBusiness ?? this.selectedBusiness,
-      isSubscribing: isSubscribing ?? this.isSubscribing,
+      selectedDuration: selectedDuration ?? this.selectedDuration,
+      selectedPaymentMethod:
+          selectedPaymentMethod ?? this.selectedPaymentMethod,
+      isCreatingSubscription:
+          isCreatingSubscription ?? this.isCreatingSubscription,
+      pendingSubscription: clearPendingSubscription
+          ? null
+          : pendingSubscription ?? this.pendingSubscription,
+      isConfirmingPayment: isConfirmingPayment ?? this.isConfirmingPayment,
       subscriptionSuccess: clearSuccess
           ? false
           : subscriptionSuccess ?? this.subscriptionSuccess,
@@ -68,7 +108,11 @@ class PlansState extends Equatable {
     isLoadingBusinesses,
     myBusinesses,
     selectedBusiness,
-    isSubscribing,
+    selectedDuration,
+    selectedPaymentMethod,
+    isCreatingSubscription,
+    pendingSubscription,
+    isConfirmingPayment,
     subscriptionSuccess,
     successMessage,
     error,

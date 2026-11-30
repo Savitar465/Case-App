@@ -58,11 +58,51 @@ class MarketCubit extends Cubit<MarketState> {
     }
   }
 
-  void selectCategory(String? categoryId) {
-    if (categoryId == null || categoryId == state.selectedCategoryId) {
-      emit(state.copyWith(clearSelectedCategory: true));
+  void selectParentCategory(String? categoryId) {
+    if (categoryId == null) {
+      exitParentCategory();
     } else {
-      emit(state.copyWith(selectedCategoryId: categoryId));
+      emit(
+        state.copyWith(
+          selectedParentCategoryId: categoryId,
+          clearSelectedSubcategory: true,
+        ),
+      );
+    }
+  }
+
+  void exitParentCategory() {
+    emit(
+      state.copyWith(
+        clearSelectedParentCategory: true,
+        clearSelectedSubcategory: true,
+      ),
+    );
+  }
+
+  void selectSubcategory(String? subcategoryId) {
+    if (subcategoryId == null || subcategoryId == state.selectedSubcategoryId) {
+      emit(state.copyWith(clearSelectedSubcategory: true));
+    } else {
+      emit(state.copyWith(selectedSubcategoryId: subcategoryId));
+    }
+  }
+
+  void selectCategoryFromSearch(MarketCategory category) {
+    if (category.parentId == null) {
+      emit(
+        state.copyWith(
+          selectedParentCategoryId: category.id,
+          clearSelectedSubcategory: true,
+        ),
+      );
+    } else {
+      emit(
+        state.copyWith(
+          selectedParentCategoryId: category.parentId,
+          selectedSubcategoryId: category.id,
+        ),
+      );
     }
   }
 
@@ -81,8 +121,6 @@ class MarketCubit extends Cubit<MarketState> {
     bool? offersOnly,
     double? maxDistanceKm,
     bool clearMaxDistance = false,
-    String? selectedCategoryId,
-    bool clearSelectedCategory = false,
   }) {
     emit(
       state.copyWith(
@@ -92,17 +130,14 @@ class MarketCubit extends Cubit<MarketState> {
             ? null
             : maxDistanceKm ?? state.maxDistanceKm,
         clearMaxDistance: clearMaxDistance,
-        selectedCategoryId: clearSelectedCategory
-            ? null
-            : selectedCategoryId ?? state.selectedCategoryId,
-        clearSelectedCategory: clearSelectedCategory,
       ),
     );
   }
 
   void clearFilters() => emit(
     state.copyWith(
-      clearSelectedCategory: true,
+      clearSelectedParentCategory: true,
+      clearSelectedSubcategory: true,
       openNowOnly: false,
       offersOnly: false,
       sortByDistance: false,

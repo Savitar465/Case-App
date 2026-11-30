@@ -7,6 +7,7 @@ class CategoryModel extends MarketCategory {
     required super.nameEs,
     super.icon,
     super.order,
+    super.parentId,
   });
 
   factory CategoryModel.fromRemote(Map<String, dynamic> json) {
@@ -16,6 +17,7 @@ class CategoryModel extends MarketCategory {
       nameEs: json['name_es'] as String,
       icon: json['icon'] as String?,
       order: json['order'] as int? ?? 0,
+      parentId: json['parent_id'] as String?,
     );
   }
 }

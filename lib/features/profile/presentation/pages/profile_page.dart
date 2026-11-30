@@ -7,7 +7,7 @@ import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../auth/presentation/pages/login_page.dart';
 import '../../../business/domain/repositories/business_repository.dart';
 import '../../../business/presentation/pages/business_profile_page.dart';
-import '../../../business_register/presentation/pages/register_intro_page.dart';
+import '../../../business_register/presentation/pages/business_register_wizard_page.dart';
 import '../../../plans/presentation/pages/boost_business_page.dart';
 import '../../../settings/presentation/pages/edit_profile_page.dart';
 import '../../../settings/presentation/pages/settings_page.dart';
@@ -203,10 +203,21 @@ class _ProfileViewState extends State<_ProfileView> {
 
   Future<void> _openRegister(BuildContext context) async {
     final cubit = context.read<ProfileCubit>();
-    final created = await Navigator.of(context).push<bool>(
-      MaterialPageRoute<bool>(builder: (_) => const RegisterIntroPage()),
+    final result = await Navigator.of(context).push<BusinessRegisterResult>(
+      MaterialPageRoute<BusinessRegisterResult>(
+        builder: (_) => const BusinessRegisterWizardPage(),
+      ),
     );
-    if (created == true) cubit.load();
+    if (result == null) return;
+    await cubit.load();
+    if (!context.mounted || !result.openPanel) return;
+    final owned = cubit.state.overview?.owned ?? const [];
+    final target = owned.where((b) => b.id == result.businessId).isNotEmpty
+        ? owned.firstWhere((b) => b.id == result.businessId)
+        : (owned.isNotEmpty ? owned.first : null);
+    if (target != null) {
+      await _openManagement(context, target);
+    }
   }
 
   @override

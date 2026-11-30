@@ -5,13 +5,23 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_palette.dart';
-import '../../domain/entities/catalog_item_draft.dart';
 import '../../domain/repositories/business_registration_repository.dart';
 import '../bloc/business_register_cubit.dart';
 import '../widgets/business_form_widgets.dart';
 import '../widgets/register_widgets.dart';
-import 'catalog_item_form_page.dart';
+
+/// Result returned when [BusinessRegisterWizardPage] finishes publishing.
+class BusinessRegisterResult {
+  const BusinessRegisterResult({
+    required this.businessId,
+    required this.openPanel,
+  });
+
+  final String businessId;
+  final bool openPanel;
+}
 
 /// Hosts the multi-step business registration flow (designs img_1 → img_8),
 /// sharing the progress header, navigation and a single [BusinessRegisterCubit].
@@ -44,6 +54,7 @@ class _WizardViewState extends State<_WizardView> {
   final _facebook = TextEditingController();
   final _instagram = TextEditingController();
   final _website = TextEditingController();
+  bool _openPanelAfterPublish = false;
 
   @override
   void dispose() {
@@ -93,7 +104,12 @@ class _WizardViewState extends State<_WizardView> {
                 ..showSnackBar(
                   const SnackBar(content: Text('¡Negocio registrado!')),
                 );
-              Navigator.of(context).pop(true);
+              Navigator.of(context).pop(
+                BusinessRegisterResult(
+                  businessId: state.publishedId ?? '',
+                  openPanel: _openPanelAfterPublish,
+                ),
+              );
             } else if (state.status == RegisterStatus.failure) {
               ScaffoldMessenger.of(context)
                 ..clearSnackBars()
@@ -106,20 +122,25 @@ class _WizardViewState extends State<_WizardView> {
           },
           builder: (context, state) {
             final isName = state.step == RegisterStep.name;
+            final isCompletion = state.step == RegisterStep.catalog;
             return Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  WizardTopBar(
-                    onExit: _confirmExit,
-                    exitLabel: isName ? 'Salir' : 'Guardar y salir',
-                    progress: isName ? null : state.progress,
-                  ),
-                  const SizedBox(height: 20),
+                  if (!isCompletion) ...[
+                    WizardTopBar(
+                      onExit: _confirmExit,
+                      exitLabel: isName ? 'Salir' : 'Guardar y salir',
+                      progress: isName ? null : state.progress,
+                    ),
+                    const SizedBox(height: 20),
+                  ],
                   Expanded(child: _buildStep(context, state)),
-                  const SizedBox(height: 12),
-                  _buildFooter(context, state),
+                  if (!isCompletion) ...[
+                    const SizedBox(height: 12),
+                    _buildFooter(context, state),
+                  ],
                 ],
               ),
             );
@@ -143,7 +164,13 @@ class _WizardViewState extends State<_WizardView> {
       ),
       RegisterStep.schedule => const _ScheduleStep(),
       RegisterStep.photos => const _PhotosStep(),
-      RegisterStep.catalog => const _CatalogStep(),
+      RegisterStep.catalog => _CompletionStep(
+        openPanelSelected: _openPanelAfterPublish,
+        onPublish: (openPanel) {
+          setState(() => _openPanelAfterPublish = openPanel);
+          context.read<BusinessRegisterCubit>().publish();
+        },
+      ),
     };
   }
 
@@ -154,15 +181,6 @@ class _WizardViewState extends State<_WizardView> {
       return WizardPrimaryButton(
         label: 'Continuar',
         onPressed: cubit.canAdvance ? cubit.next : null,
-      );
-    }
-
-    if (state.step == RegisterStep.catalog) {
-      return WizardFooterNav(
-        onBack: cubit.back,
-        onNext: cubit.publish,
-        nextLabel: 'Terminar',
-        isLoading: state.isSubmitting,
       );
     }
 
@@ -257,21 +275,10 @@ class _CategoryStep extends StatelessWidget {
                 child: Center(child: CircularProgressIndicator()),
               )
             else
-              GridView.count(
-                crossAxisCount: 2,
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 14,
-                crossAxisSpacing: 14,
-                childAspectRatio: 1.05,
-                children: [
-                  for (final category in state.categories)
-                    CategoryCard(
-                      category: category,
-                      selected: state.draft.category?.id == category.id,
-                      onTap: () => cubit.selectCategory(category),
-                    ),
-                ],
+              GroupedSubcategoryPicker(
+                categories: state.categories,
+                selectedCategoryId: state.draft.category?.id,
+                onSelect: cubit.selectCategory,
               ),
           ],
         );
@@ -579,98 +586,254 @@ class _PhotoGrid extends StatelessWidget {
   }
 }
 
-// ── Step 7: catalog + done ─────────────────────────────────────────────────
-class _CatalogStep extends StatelessWidget {
-  const _CatalogStep();
+// ── Step 7: completion ─────────────────────────────────────────────────────
+class _CompletionStep extends StatelessWidget {
+  const _CompletionStep({
+    required this.openPanelSelected,
+    required this.onPublish,
+  });
 
-  Future<void> _addItem(BuildContext context, CatalogItemKind kind) async {
-    final cubit = context.read<BusinessRegisterCubit>();
-    final item = await Navigator.of(context).push<CatalogItemDraft>(
-      MaterialPageRoute(builder: (_) => CatalogItemFormPage(kind: kind)),
-    );
-    if (item != null) cubit.addCatalogItem(item);
-  }
+  final bool openPanelSelected;
+  final ValueChanged<bool> onPublish;
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final cubit = context.read<BusinessRegisterCubit>();
+
     return BlocBuilder<BusinessRegisterCubit, BusinessRegisterState>(
       builder: (context, state) {
-        final services = state.draft.services.length;
-        final products = state.draft.products.length;
-        return ListView(
+        final isSubmitting = state.isSubmitting;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _AddRow(
-              label: 'Agrega servicios',
-              count: services,
-              onTap: () => _addItem(context, CatalogItemKind.service),
-            ),
-            const SizedBox(height: 20),
-            _AddRow(
-              label: 'Agrega productos',
-              count: products,
-              onTap: () => _addItem(context, CatalogItemKind.product),
-            ),
-            const SizedBox(height: 40),
-            const Center(child: Text('🎉', style: TextStyle(fontSize: 72))),
-            const SizedBox(height: 16),
-            Center(
-              child: Text(
-                '¡Listo!',
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
+            Row(
+              children: [
+                IconButton(
+                  tooltip: 'Atrás',
+                  onPressed: isSubmitting ? null : cubit.back,
+                  icon: Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    size: 20,
+                    color: palette.textPrimary,
+                  ),
                 ),
+                Container(
+                  width: 30,
+                  height: 30,
+                  decoration: const BoxDecoration(
+                    color: AppColors.purple,
+                    shape: BoxShape.circle,
+                  ),
+                  alignment: Alignment.center,
+                  child: const Text(
+                    'V',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 16,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const Text(
+                  'Vikus',
+                  style: TextStyle(
+                    color: AppColors.purple,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+            const Spacer(),
+            Center(
+              child: Stack(
+                clipBehavior: Clip.none,
+                alignment: Alignment.center,
+                children: [
+                  Container(
+                    width: 148,
+                    height: 148,
+                    decoration: BoxDecoration(
+                      color: AppColors.purple.withValues(alpha: 0.1),
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.storefront_rounded,
+                      size: 86,
+                      color: AppColors.purple,
+                    ),
+                  ),
+                  Positioned(
+                    right: 4,
+                    bottom: 8,
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: palette.page,
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.check_circle_rounded,
+                        size: 40,
+                        color: AppColors.purple,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            Text(
+              '¡Registro completado!',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w800,
+                fontSize: 26,
+              ),
+            ),
+            const SizedBox(height: 12),
+            Text.rich(
+              TextSpan(
+                style: TextStyle(
+                  fontSize: 15,
+                  height: 1.4,
+                  color: palette.textSecondary,
+                ),
+                children: [
+                  const TextSpan(
+                    text:
+                        'Tu negocio ya está en Vikus y ahora podrás subir tus ',
+                  ),
+                  TextSpan(
+                    text: 'productos',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  const TextSpan(text: ' o '),
+                  TextSpan(
+                    text: 'servicios',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: palette.textPrimary,
+                    ),
+                  ),
+                  const TextSpan(text: '.'),
+                ],
+              ),
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 24),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: palette.purpleSurface,
+                borderRadius: BorderRadius.circular(18),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.rocket_launch_outlined,
+                    color: AppColors.purple,
+                    size: 28,
+                  ),
+                  const SizedBox(width: 14),
+                  Container(
+                    width: 1.5,
+                    height: 44,
+                    color: AppColors.purple.withValues(alpha: 0.35),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text(
+                          '¿Qué sigue?',
+                          style: TextStyle(
+                            color: AppColors.purple,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Publica tus productos o servicios, atrae más clientes y haz crecer tu negocio.',
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.35,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Spacer(),
+            SizedBox(
+              height: 54,
+              child: FilledButton(
+                onPressed: isSubmitting ? null : () => onPublish(true),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.purple,
+                  foregroundColor: Colors.white,
+                  shape: const StadiumBorder(),
+                ),
+                child: isSubmitting && openPanelSelected
+                    ? const SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.5,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Text(
+                            'Ir al panel de mi negocio',
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          SizedBox(width: 8),
+                          Icon(Icons.arrow_forward_rounded, size: 20),
+                        ],
+                      ),
               ),
             ),
             const SizedBox(height: 8),
-            const Center(
-              child: Text(
-                'Tu negocio ya está\nlisto para publicar',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 22, height: 1.2),
-              ),
+            TextButton(
+              onPressed: isSubmitting ? null : () => onPublish(false),
+              child: isSubmitting && !openPanelSelected
+                  ? const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: AppColors.purple,
+                      ),
+                    )
+                  : const Text(
+                      'Explorar Vikus',
+                      style: TextStyle(
+                        color: AppColors.purple,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
             ),
+            const SizedBox(height: 8),
           ],
         );
       },
-    );
-  }
-}
-
-class _AddRow extends StatelessWidget {
-  const _AddRow({
-    required this.label,
-    required this.count,
-    required this.onTap,
-  });
-
-  final String label;
-  final int count;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          children: [
-            const Icon(Icons.add, size: 34),
-            const SizedBox(width: 20),
-            Expanded(
-              child: Text(
-                count == 0 ? label : '$label ($count)',
-                style: const TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-            Icon(Icons.chevron_right, color: context.palette.textMuted),
-          ],
-        ),
-      ),
     );
   }
 }
