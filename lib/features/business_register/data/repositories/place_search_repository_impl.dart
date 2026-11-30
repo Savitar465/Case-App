@@ -30,6 +30,14 @@ class PlaceSearchRepositoryImpl implements PlaceSearchRepository {
   Future<PlaceLocation> getPlaceLocation(String placeId) =>
       _run(() => _remote.fetchLocation(placeId));
 
+  @override
+  Future<PlaceLocation> reverseGeocode(double latitude, double longitude) =>
+      _run(() => _remote.reverseGeocode(latitude, longitude));
+
+  @override
+  Future<PlaceLocation?> geocodeAddress(String address) =>
+      _run(() => _remote.geocodeAddress(address));
+
   Future<T> _run<T>(Future<T> Function() action) async {
     try {
       return await action();
