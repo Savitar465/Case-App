@@ -10,16 +10,21 @@ import '../../../domain/entities/day_schedule.dart';
 import '../../../domain/entities/editable_business.dart';
 import '../../../domain/entities/editable_photo.dart';
 import 'catalog_remote_data_source.dart';
+import 'whatsapp_otp_remote_data_source.dart';
 
 class BusinessRegistrationRemoteDataSource {
   BusinessRegistrationRemoteDataSource(this._client)
-    : _catalog = CatalogRemoteDataSource(_client);
+    : _catalog = CatalogRemoteDataSource(_client),
+      _whatsappOtp = WhatsappOtpRemoteDataSource(_client);
 
   final SupabaseClient _client;
 
   /// Owns item/offer inserts and photo uploads, shared with catalog
   /// management.
   final CatalogRemoteDataSource _catalog;
+
+  /// Sends/verifies the WhatsApp codes of the contact step.
+  final WhatsappOtpRemoteDataSource _whatsappOtp;
 
   static const String _schema = 'public';
   static const String _businessesTable = 'businesses';
@@ -49,6 +54,13 @@ class BusinessRegistrationRemoteDataSource {
       throw BusinessRegistrationException(error.message);
     }
   }
+
+  Future<void> sendWhatsappCode(String phone) => _whatsappOtp.sendCode(phone);
+
+  Future<void> verifyWhatsappCode({
+    required String phone,
+    required String code,
+  }) => _whatsappOtp.verifyCode(phone: phone, code: code);
 
   Future<String> publish(BusinessDraft draft) async {
     final user = _client.auth.currentUser;
@@ -281,21 +293,13 @@ class BusinessRegistrationRemoteDataSource {
     'address': draft.address.trim(),
     'latitude': draft.latitude ?? 0,
     'longitude': draft.longitude ?? 0,
-    'whatsapp': _fullWhatsapp(draft),
+    'whatsapp': draft.fullWhatsapp,
     'phone': _nullIfEmpty(draft.phone),
     'email': _nullIfEmpty(draft.email),
     'website': _nullIfEmpty(draft.website),
     'social_networks': _socialNetworks(draft),
     'schedule': _schedule(draft),
   };
-
-  String? _fullWhatsapp(BusinessDraft draft) {
-    final number = draft.whatsapp.trim();
-    if (number.isEmpty) return null;
-    // A number typed with its own country code is stored as-is.
-    if (number.startsWith('+')) return number;
-    return '${draft.whatsappCountryCode}$number';
-  }
 
   BusinessDraft _draftFromRow(Map<String, dynamic> row) {
     final social = _jsonMap(row['social_networks']);

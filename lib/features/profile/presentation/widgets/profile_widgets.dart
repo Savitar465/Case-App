@@ -493,7 +493,7 @@ class RegisterBusinessPromo extends StatelessWidget {
   }
 }
 
-/// "Impulsar negocio" promo with an "Activar" button matching the profile design.
+/// Soft "Haz crecer tu negocio" banner linking to the paid plans.
 class BoostPromo extends StatelessWidget {
   const BoostPromo({super.key, required this.onActivate});
 
@@ -502,50 +502,34 @@ class BoostPromo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
       decoration: BoxDecoration(
-        color: context.palette.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: context.palette.border),
-        boxShadow: [
-          BoxShadow(
-            color: context.palette.shadow,
-            blurRadius: 10,
-            offset: const Offset(0, 3),
-          ),
-        ],
+        color: context.palette.purpleSurface,
+        borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
         children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: AppColors.purple,
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Icon(
-              Icons.rocket_launch,
-              color: Colors.white,
-              size: 24,
-            ),
+          const Icon(
+            Icons.rocket_launch_outlined,
+            color: AppColors.purple,
+            size: 30,
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Impulsar negocio',
+                  'Haz crecer tu negocio',
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: 14,
                     fontWeight: FontWeight.w800,
                     color: context.palette.textPrimary,
                   ),
                 ),
-                const SizedBox(height: 3),
+                const SizedBox(height: 2),
                 Text(
-                  'Aparece primero y consigue más clientes',
+                  'Destaca tus productos y llega a más clientes.',
                   style: TextStyle(
                     fontSize: 12,
                     color: context.palette.textSecondary,
@@ -555,20 +539,21 @@ class BoostPromo extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 8),
-          ElevatedButton(
+          TextButton(
             onPressed: onActivate,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.purple,
-              foregroundColor: Colors.white,
-              elevation: 0,
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+            style: TextButton.styleFrom(
+              backgroundColor: AppColors.purple.withValues(alpha: 0.14),
+              foregroundColor: AppColors.purple,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
+                borderRadius: BorderRadius.circular(12),
               ),
             ),
             child: const Text(
-              'Activar',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+              'Descubrir planes',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
             ),
           ),
         ],

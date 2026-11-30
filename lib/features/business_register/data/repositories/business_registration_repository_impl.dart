@@ -36,6 +36,27 @@ class BusinessRegistrationRepositoryImpl
   }
 
   @override
+  Future<void> sendWhatsappCode(String phone) async {
+    try {
+      await _remoteDataSource.sendWhatsappCode(phone);
+    } catch (error) {
+      throw _mapInfraError(error);
+    }
+  }
+
+  @override
+  Future<void> verifyWhatsappCode({
+    required String phone,
+    required String code,
+  }) async {
+    try {
+      await _remoteDataSource.verifyWhatsappCode(phone: phone, code: code);
+    } catch (error) {
+      throw _mapInfraError(error);
+    }
+  }
+
+  @override
   Future<EditableBusiness> getBusinessForEdit(String businessId) async {
     try {
       return await _remoteDataSource.fetchBusinessForEdit(businessId);
