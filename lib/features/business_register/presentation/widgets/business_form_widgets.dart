@@ -3,7 +3,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
-import 'package:geocoding/geocoding.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:google_maps_flutter/google_maps_flutter.dart';
 
@@ -618,8 +617,9 @@ class _TimeChip extends StatelessWidget {
 }
 
 // ── Location ─────────────────────────────────────────────────────────────
-/// Address search field with live suggestions + tappable map + "use my
-/// location" button.
+/// Address search (Places autocomplete + details, Geocoding on submit), a map
+/// with a fixed center pin the user positions by panning (reverse-geocoded
+/// into a short street address), and a "use my location" button.
 class BusinessLocationPicker extends StatefulWidget {
   const BusinessLocationPicker({
     super.key,
@@ -645,7 +645,7 @@ class _BusinessLocationPickerState extends State<BusinessLocationPicker> {
   /// Sierra, Bolivia (matches the default +591 country code).
   static const LatLng _fallbackCenter = LatLng(-17.7834, -63.1821);
 
-  static const MarkerId _pinId = MarkerId('business-location');
+  static const double _pinSize = 44;
 
   /// The map lives inside a scrolling form; claiming gestures eagerly lets the
   /// user pan/zoom the map instead of scrolling the page.
@@ -656,6 +656,18 @@ class _BusinessLocationPickerState extends State<BusinessLocationPicker> {
   GoogleMapController? _mapController;
   late final PlaceSearchCubit _placeSearch;
   bool _locating = false;
+  bool _resolvingAddress = false;
+
+  /// Latest camera center; the fixed pin in the middle of the map marks it.
+  LatLng? _cameraTarget;
+
+  /// Set when the user touches the map, so only user pans (not programmatic
+  /// camera moves or the initial load) commit a new location on idle.
+  bool _userMovedMap = false;
+
+  /// Bumped per reverse-geocode request so a slow, stale answer can't
+  /// overwrite the address of a newer pin position.
+  int _geocodeGeneration = 0;
 
   @override
   void initState() {
@@ -672,33 +684,65 @@ class _BusinessLocationPickerState extends State<BusinessLocationPicker> {
     super.dispose();
   }
 
+  LatLng? get _point => (widget.latitude != null && widget.longitude != null)
+      ? LatLng(widget.latitude!, widget.longitude!)
+      : null;
+
+  /// Programmatic move: the resulting camera idle must not re-geocode.
   void _moveCamera(LatLng point) {
-    _mapController?.animateCamera(CameraUpdate.newLatLngZoom(point, 16));
+    _userMovedMap = false;
+    _mapController?.animateCamera(CameraUpdate.newLatLngZoom(point, 17));
   }
 
-  /// Persists a chosen coordinate and reverse-geocodes it into the address
-  /// field so the user sees a human-readable location.
-  Future<void> _selectPoint(LatLng point, {bool recenter = false}) async {
-    widget.onLocationChanged(point.latitude, point.longitude);
-    if (recenter) _moveCamera(point);
+  void _setAddress(String address) {
+    widget.addressController.text = address;
+    widget.onAddressChanged(address);
+  }
 
+  /// The user stopped panning: the pin's position becomes the location and is
+  /// reverse-geocoded into a short street address.
+  void _onCameraIdle() {
+    final target = _cameraTarget;
+    if (!_userMovedMap || target == null) return;
+    _userMovedMap = false;
+    final current = _point;
+    if (current != null &&
+        (current.latitude - target.latitude).abs() < 1e-6 &&
+        (current.longitude - target.longitude).abs() < 1e-6) {
+      return;
+    }
+    _commitPoint(target);
+  }
+
+  /// Saves [point] and fills the address field with the street there
+  /// (Geocoding API), e.g. "Calle Colombia 23".
+  Future<void> _commitPoint(LatLng point) async {
+    widget.onLocationChanged(point.latitude, point.longitude);
+    final generation = ++_geocodeGeneration;
+    setState(() => _resolvingAddress = true);
     try {
-      final placemarks = await placemarkFromCoordinates(
+      final place = await _placeSearch.reverseGeocode(
         point.latitude,
         point.longitude,
       );
-      if (!mounted || placemarks.isEmpty) return;
-      final address = _formatPlacemark(placemarks.first);
-      if (address.isEmpty) return;
-      widget.addressController.text = address;
-      widget.onAddressChanged(address);
-    } catch (_) {
-      // Reverse geocoding is best-effort; the pin is already saved.
+      if (!mounted || generation != _geocodeGeneration) return;
+      if (place.address.isNotEmpty) _setAddress(place.address);
+    } on BusinessRegistrationFailure catch (failure) {
+      // Reverse geocoding is best-effort: the pin is already saved and the
+      // user can still type the address by hand.
+      debugPrint('Reverse geocoding failed: ${failure.message}');
+    } finally {
+      if (mounted && generation == _geocodeGeneration) {
+        setState(() => _resolvingAddress = false);
+      }
     }
   }
 
   void _onAddressTyped(String value) {
     widget.onAddressChanged(value);
+    // Typing supersedes any in-flight reverse geocode of the pin.
+    _geocodeGeneration++;
+    if (_resolvingAddress) setState(() => _resolvingAddress = false);
     // Bias suggestions towards the pin, or the default city before one is set.
     _placeSearch.queryChanged(
       value,
@@ -707,15 +751,17 @@ class _BusinessLocationPickerState extends State<BusinessLocationPicker> {
     );
   }
 
-  /// Fills the address with the tapped suggestion and drops the pin on it.
+  /// Autocomplete pick → Place Details: drops the pin on the place and keeps
+  /// the short street address.
   Future<void> _selectSuggestion(PlaceSuggestion suggestion) async {
     FocusScope.of(context).unfocus();
-    widget.addressController.text = suggestion.fullText;
-    widget.onAddressChanged(suggestion.fullText);
+    _geocodeGeneration++;
+    _setAddress(suggestion.title);
     try {
       final place = await _placeSearch.select(suggestion);
       if (!mounted) return;
       widget.onLocationChanged(place.latitude, place.longitude);
+      if (place.address.isNotEmpty) _setAddress(place.address);
       _moveCamera(LatLng(place.latitude, place.longitude));
     } on BusinessRegistrationFailure catch (failure) {
       debugPrint('Place details failed: ${failure.message}');
@@ -746,10 +792,9 @@ class _BusinessLocationPickerState extends State<BusinessLocationPicker> {
         ),
       );
       if (!mounted) return;
-      await _selectPoint(
-        LatLng(position.latitude, position.longitude),
-        recenter: true,
-      );
+      final point = LatLng(position.latitude, position.longitude);
+      _moveCamera(point);
+      await _commitPoint(point);
     } catch (_) {
       _showMessage('No pudimos obtener tu ubicación. Inténtalo de nuevo.');
     } finally {
@@ -757,32 +802,25 @@ class _BusinessLocationPickerState extends State<BusinessLocationPicker> {
     }
   }
 
+  /// Keyboard "search" → Geocoding API forward lookup of the typed text.
   Future<void> _searchAddress(String query) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return;
-    _placeSearch.clear();
+    _geocodeGeneration++;
     try {
-      final results = await locationFromAddress(trimmed);
-      if (!mounted || results.isEmpty) {
-        if (mounted) _showMessage('No encontramos esa dirección.');
+      final place = await _placeSearch.geocodeAddress(trimmed);
+      if (!mounted) return;
+      if (place == null) {
+        _showMessage('No encontramos esa dirección.');
         return;
       }
-      final match = results.first;
-      final point = LatLng(match.latitude, match.longitude);
-      widget.onLocationChanged(point.latitude, point.longitude);
-      _moveCamera(point);
-    } catch (_) {
+      widget.onLocationChanged(place.latitude, place.longitude);
+      if (place.address.isNotEmpty) _setAddress(place.address);
+      _moveCamera(LatLng(place.latitude, place.longitude));
+    } on BusinessRegistrationFailure catch (failure) {
+      debugPrint('Geocoding failed: ${failure.message}');
       if (mounted) _showMessage('No encontramos esa dirección.');
     }
-  }
-
-  String _formatPlacemark(Placemark p) {
-    final parts = <String?>[
-      p.street,
-      p.subLocality,
-      p.locality,
-    ].where((part) => part != null && part.trim().isNotEmpty).cast<String>();
-    return parts.join(', ');
   }
 
   void _showMessage(String message) {
@@ -793,16 +831,14 @@ class _BusinessLocationPickerState extends State<BusinessLocationPicker> {
 
   @override
   Widget build(BuildContext context) {
-    final point = (widget.latitude != null && widget.longitude != null)
-        ? LatLng(widget.latitude!, widget.longitude!)
-        : null;
+    final point = _point;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         WizardTextField(
           controller: widget.addressController,
-          hintText: 'Buscar dirección o zona',
+          hintText: 'Ej. Calle Colombia 23 o Av. Montes 48',
           prefixIcon: Icon(Icons.search, color: context.palette.textTertiary),
           textInputAction: TextInputAction.search,
           onChanged: _onAddressTyped,
@@ -817,26 +853,60 @@ class _BusinessLocationPickerState extends State<BusinessLocationPicker> {
         ClipRRect(
           borderRadius: BorderRadius.circular(16),
           child: SizedBox(
-            height: 240,
-            child: GoogleMap(
-              initialCameraPosition: CameraPosition(
-                target: point ?? _fallbackCenter,
-                zoom: point != null ? 16 : 12,
-              ),
-              onMapCreated: (controller) => _mapController = controller,
-              onTap: _selectPoint,
-              gestureRecognizers: _mapGestures,
-              myLocationButtonEnabled: false,
-              mapToolbarEnabled: false,
-              markers: {
-                if (point != null)
-                  Marker(
-                    markerId: _pinId,
-                    position: point,
-                    draggable: true,
-                    onDragEnd: _selectPoint,
+            height: 280,
+            child: Stack(
+              children: [
+                Listener(
+                  // Any touch on the map marks the next camera idle as a
+                  // user-chosen position (tap, pan or pinch).
+                  onPointerDown: (_) => _userMovedMap = true,
+                  child: GoogleMap(
+                    initialCameraPosition: CameraPosition(
+                      target: point ?? _fallbackCenter,
+                      zoom: point != null ? 17 : 13,
+                    ),
+                    onMapCreated: (controller) => _mapController = controller,
+                    onCameraMove: (position) => _cameraTarget = position.target,
+                    onCameraIdle: _onCameraIdle,
+                    // A tap re-centers the map there; the idle that follows
+                    // commits it like a pan.
+                    onTap: (tapped) => _mapController?.animateCamera(
+                      CameraUpdate.newLatLng(tapped),
+                    ),
+                    gestureRecognizers: _mapGestures,
+                    myLocationButtonEnabled: false,
+                    mapToolbarEnabled: false,
+                    zoomControlsEnabled: false,
                   ),
-              },
+                ),
+                // Fixed pin: its tip sits exactly on the map center.
+                const IgnorePointer(
+                  child: Center(
+                    child: Padding(
+                      padding: EdgeInsets.only(bottom: _pinSize),
+                      child: Icon(
+                        Icons.location_on,
+                        size: _pinSize,
+                        color: AppColors.purple,
+                        shadows: [Shadow(color: Colors.black26, blurRadius: 6)],
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 10,
+                  left: 10,
+                  right: 10,
+                  child: IgnorePointer(
+                    child: Center(
+                      child: _MapHint(
+                        loading: _resolvingAddress,
+                        hasPoint: point != null,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -866,6 +936,56 @@ class _BusinessLocationPickerState extends State<BusinessLocationPicker> {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Floating hint over the map: how to place the pin, or a spinner while the
+/// pin's street address is being looked up.
+class _MapHint extends StatelessWidget {
+  const _MapHint({required this.loading, required this.hasPoint});
+
+  final bool loading;
+  final bool hasPoint;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: context.palette.surface.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(20),
+        boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 6)],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (loading)
+            const SizedBox(
+              width: 12,
+              height: 12,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: AppColors.purple,
+              ),
+            )
+          else
+            const Icon(Icons.open_with, size: 14, color: AppColors.purple),
+          const SizedBox(width: 6),
+          Text(
+            loading
+                ? 'Buscando dirección…'
+                : hasPoint
+                ? 'Mueve el mapa para ajustar el pin'
+                : 'Mueve el mapa para ubicar tu negocio',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: context.palette.textPrimary,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

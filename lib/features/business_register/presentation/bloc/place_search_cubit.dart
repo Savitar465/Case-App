@@ -8,7 +8,9 @@ import '../../domain/entities/business_registration_failure.dart';
 import '../../domain/entities/place_location.dart';
 import '../../domain/entities/place_suggestion.dart';
 import '../../domain/repositories/place_search_repository.dart';
+import '../../domain/usecases/geocode_address_use_case.dart';
 import '../../domain/usecases/get_place_location_use_case.dart';
+import '../../domain/usecases/reverse_geocode_use_case.dart';
 import '../../domain/usecases/search_places_use_case.dart';
 
 part 'place_search_state.dart';
@@ -18,6 +20,8 @@ class PlaceSearchCubit extends Cubit<PlaceSearchState> {
   PlaceSearchCubit({required PlaceSearchRepository repository})
     : _searchPlaces = SearchPlacesUseCase(repository),
       _getPlaceLocation = GetPlaceLocationUseCase(repository),
+      _reverseGeocode = ReverseGeocodeUseCase(repository),
+      _geocodeAddress = GeocodeAddressUseCase(repository),
       super(const PlaceSearchState());
 
   static const int _minQueryLength = 3;
@@ -25,6 +29,8 @@ class PlaceSearchCubit extends Cubit<PlaceSearchState> {
 
   final SearchPlacesUseCase _searchPlaces;
   final GetPlaceLocationUseCase _getPlaceLocation;
+  final ReverseGeocodeUseCase _reverseGeocode;
+  final GeocodeAddressUseCase _geocodeAddress;
 
   Timer? _timer;
 
@@ -85,6 +91,18 @@ class PlaceSearchCubit extends Cubit<PlaceSearchState> {
   Future<PlaceLocation> select(PlaceSuggestion suggestion) {
     clear();
     return _getPlaceLocation(suggestion.placeId);
+  }
+
+  /// Street address under a map point (Geocoding API).
+  /// Throws [BusinessRegistrationFailure] when the lookup fails.
+  Future<PlaceLocation> reverseGeocode(double latitude, double longitude) =>
+      _reverseGeocode(latitude, longitude);
+
+  /// Coordinates for a typed address (Geocoding API); null when not found.
+  /// Throws [BusinessRegistrationFailure] when the lookup fails.
+  Future<PlaceLocation?> geocodeAddress(String address) {
+    clear();
+    return _geocodeAddress(address);
   }
 
   void clear() {
