@@ -11,6 +11,19 @@ abstract class BusinessRegistrationRepository {
   /// returns the new business id. Throws when there is no session.
   Future<String> publish(BusinessDraft draft);
 
+  /// Sends a 6-digit verification code to [phone] (E.164) over WhatsApp.
+  /// Throws when the number is invalid, the resend cooldown is still running
+  /// or delivery fails.
+  Future<void> sendWhatsappCode(String phone);
+
+  /// Checks [code] against the last one sent to [phone]. Throws a failure
+  /// with a user-facing message when it is wrong, expired or over the
+  /// attempt limit.
+  Future<void> verifyWhatsappCode({
+    required String phone,
+    required String code,
+  });
+
   /// Loads an owned business into an editable draft plus its photos.
   Future<EditableBusiness> getBusinessForEdit(String businessId);
 

@@ -49,6 +49,15 @@ class BusinessDraft extends Equatable {
   final List<CatalogItemDraft> services;
   final List<CatalogItemDraft> products;
 
+  /// WhatsApp number in E.164 form (`+59170000000`), or null when empty. A
+  /// number typed with its own country code is kept as-is.
+  String? get fullWhatsapp {
+    final number = whatsapp.replaceAll(RegExp(r'[\s-]'), '');
+    if (number.isEmpty) return null;
+    if (number.startsWith('+')) return number;
+    return '$whatsappCountryCode$number';
+  }
+
   BusinessDraft copyWith({
     String? name,
     String? description,

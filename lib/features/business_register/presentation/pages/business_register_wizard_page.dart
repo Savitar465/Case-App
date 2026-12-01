@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/theme/app_colors.dart';
@@ -10,6 +9,7 @@ import '../../../../core/theme/app_palette.dart';
 import '../../domain/repositories/business_registration_repository.dart';
 import '../bloc/business_register_cubit.dart';
 import '../widgets/business_form_widgets.dart';
+import '../widgets/contact_steps.dart';
 import '../widgets/register_widgets.dart';
 
 /// Result returned when [BusinessRegisterWizardPage] finishes publishing.
@@ -98,6 +98,13 @@ class _WizardViewState extends State<_WizardView> {
       body: SafeArea(
         child: BlocConsumer<BusinessRegisterCubit, BusinessRegisterState>(
           listener: (context, state) {
+            // The verify step shows its errors inline under the code boxes.
+            if (state.otpError != null && state.step == RegisterStep.contact) {
+              ScaffoldMessenger.of(context)
+                ..clearSnackBars()
+                ..showSnackBar(SnackBar(content: Text(state.otpError!)));
+              return;
+            }
             if (state.status == RegisterStatus.success) {
               ScaffoldMessenger.of(context)
                 ..clearSnackBars()
@@ -123,6 +130,10 @@ class _WizardViewState extends State<_WizardView> {
           builder: (context, state) {
             final isName = state.step == RegisterStep.name;
             final isCompletion = state.step == RegisterStep.catalog;
+            // The WhatsApp steps render their own CTA + "Atrás" link.
+            final ownsFooter =
+                state.step == RegisterStep.contact ||
+                state.step == RegisterStep.verifyWhatsapp;
             return Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
               child: Column(
@@ -137,7 +148,7 @@ class _WizardViewState extends State<_WizardView> {
                     const SizedBox(height: 20),
                   ],
                   Expanded(child: _buildStep(context, state)),
-                  if (!isCompletion) ...[
+                  if (!isCompletion && !ownsFooter) ...[
                     const SizedBox(height: 12),
                     _buildFooter(context, state),
                   ],
@@ -155,8 +166,9 @@ class _WizardViewState extends State<_WizardView> {
       RegisterStep.name => _NameStep(controller: _name),
       RegisterStep.category => const _CategoryStep(),
       RegisterStep.location => _LocationStep(controller: _address),
-      RegisterStep.contact => _ContactStep(
-        whatsapp: _whatsapp,
+      RegisterStep.contact => WhatsappContactStep(controller: _whatsapp),
+      RegisterStep.verifyWhatsapp => const WhatsappVerifyStep(),
+      RegisterStep.social => SocialNetworksStep(
         tiktok: _tiktok,
         facebook: _facebook,
         instagram: _instagram,
@@ -317,106 +329,7 @@ class _LocationStep extends StatelessWidget {
   }
 }
 
-// ── Step 4: contact ────────────────────────────────────────────────────────
-class _ContactStep extends StatelessWidget {
-  const _ContactStep({
-    required this.whatsapp,
-    required this.tiktok,
-    required this.facebook,
-    required this.instagram,
-    required this.website,
-  });
-
-  final TextEditingController whatsapp;
-  final TextEditingController tiktok;
-  final TextEditingController facebook;
-  final TextEditingController instagram;
-  final TextEditingController website;
-
-  @override
-  Widget build(BuildContext context) {
-    final cubit = context.read<BusinessRegisterCubit>();
-    return ListView(
-      children: [
-        const StepTitle('¿Cómo te pueden contactar\nlos clientes?'),
-        const SizedBox(height: 12),
-        const StepSubtitle('Agrega tus canales de comunicación.'),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            const SocialBadge(
-              color: Color(0xFF25D366),
-              icon: FontAwesomeIcons.whatsapp,
-            ),
-            const SizedBox(width: 10),
-            const Text(
-              'WhatsApp',
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            const CountryCodeBox(code: '+591'),
-            const SizedBox(width: 10),
-            Expanded(
-              child: WizardTextField(
-                controller: whatsapp,
-                keyboardType: TextInputType.phone,
-                onChanged: cubit.setWhatsapp,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 24),
-        const Text(
-          'Redes sociales y página web (opcional)',
-          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 16),
-        SocialField(
-          label: 'TikTok',
-          badge: const SocialBadge(
-            color: Color(0xFF111111),
-            icon: FontAwesomeIcons.tiktok,
-          ),
-          controller: tiktok,
-          onChanged: cubit.setTiktok,
-        ),
-        SocialField(
-          label: 'Facebook',
-          badge: const SocialBadge(
-            color: Color(0xFF1877F2),
-            icon: FontAwesomeIcons.facebookF,
-          ),
-          controller: facebook,
-          onChanged: cubit.setFacebook,
-        ),
-        SocialField(
-          label: 'Instagram',
-          badge: const SocialBadge(
-            color: Color(0xFFE1306C),
-            icon: FontAwesomeIcons.instagram,
-          ),
-          controller: instagram,
-          onChanged: cubit.setInstagram,
-        ),
-        SocialField(
-          label: 'Página web',
-          badge: const SocialBadge(
-            color: Color(0xFF1A73E8),
-            icon: FontAwesomeIcons.globe,
-          ),
-          controller: website,
-          onChanged: cubit.setWebsite,
-        ),
-      ],
-    );
-  }
-}
-
-// ── Step 5: schedule ───────────────────────────────────────────────────────
+// ── Step 7: schedule ───────────────────────────────────────────────────────
 class _ScheduleStep extends StatelessWidget {
   const _ScheduleStep();
 
@@ -444,7 +357,7 @@ class _ScheduleStep extends StatelessWidget {
   }
 }
 
-// ── Step 6: photos ─────────────────────────────────────────────────────────
+// ── Step 8: photos ─────────────────────────────────────────────────────────
 class _PhotosStep extends StatelessWidget {
   const _PhotosStep();
 
@@ -586,7 +499,7 @@ class _PhotoGrid extends StatelessWidget {
   }
 }
 
-// ── Step 7: completion ─────────────────────────────────────────────────────
+// ── Step 9: completion ─────────────────────────────────────────────────────
 class _CompletionStep extends StatelessWidget {
   const _CompletionStep({
     required this.openPanelSelected,

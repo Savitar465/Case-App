@@ -16,7 +16,7 @@ import '../widgets/profile_widgets.dart';
 
 /// Owner-facing dashboard for a single business (design `img_2.png`).
 ///
-/// The header, "Tu rendimiento" views/followers and status reflect real data
+/// The header (with compact views/favorites/rating) reflects real data
 /// from the selected business. Every action opens its own flow: one edit
 /// screen per business section, product/service lists and the offer list.
 ///
@@ -147,6 +147,8 @@ class _BusinessManagementPageState extends State<BusinessManagementPage> {
 
   void _onManage(String label) {
     switch (label) {
+      case _ManageList.info:
+        _openEdit(EditBusinessSection.info);
       case _ManageList.offers:
         _openOffers();
       case _ManageList.products:
@@ -180,7 +182,13 @@ class _BusinessManagementPageState extends State<BusinessManagementPage> {
         body: ListView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
           children: [
-            _Header(business: business, onEdit: _openEdit),
+            // A freshly registered business has no traffic yet, so its stats
+            // stay small inside the header and the catalog actions lead.
+            _Header(
+              business: business,
+              onEdit: _openEdit,
+              onEditPhoto: () => _openEdit(EditBusinessSection.photos),
+            ),
             const SizedBox(height: 18),
             BoostPromo(
               onActivate: () => Navigator.of(
@@ -188,12 +196,8 @@ class _BusinessManagementPageState extends State<BusinessManagementPage> {
               ).pushNamed('/boost-business', arguments: business.id),
             ),
             const SizedBox(height: 24),
-            const _SectionTitle('Tu rendimiento'),
-            const SizedBox(height: 12),
-            _Performance(business: business),
-            const SizedBox(height: 24),
-            const _SectionTitle('Acciones rápidas'),
-            const SizedBox(height: 12),
+            const _SectionTitle('Gestiona tu contenido'),
+            const SizedBox(height: 14),
             _QuickActions(
               onCreateOffer: () => _openOffers(create: true),
               onAddProduct: () =>
@@ -201,7 +205,7 @@ class _BusinessManagementPageState extends State<BusinessManagementPage> {
               onAddService: () =>
                   _openItems(CatalogItemKind.service, add: true),
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 28),
             const _SectionTitle('Administrar negocio'),
             const SizedBox(height: 12),
             _ManageList(onTap: _onManage),
@@ -249,75 +253,84 @@ class _DeleteButton extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.business, required this.onEdit});
+  const _Header({
+    required this.business,
+    required this.onEdit,
+    required this.onEditPhoto,
+  });
 
   final ProfileBusiness business;
   final VoidCallback onEdit;
+  final VoidCallback onEditPhoto;
 
   @override
   Widget build(BuildContext context) {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        BusinessThumbnail(
-          imageUrl: business.imageUrl,
-          width: 96,
-          height: 96,
-          borderRadius: 16,
+        GestureDetector(
+          onTap: onEditPhoto,
+          child: Stack(
+            children: [
+              BusinessThumbnail(
+                imageUrl: business.imageUrl,
+                width: 92,
+                height: 92,
+                borderRadius: 46,
+              ),
+              Positioned(
+                right: 2,
+                bottom: 2,
+                child: Container(
+                  padding: const EdgeInsets.all(5),
+                  decoration: BoxDecoration(
+                    color: AppColors.purple,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: context.palette.page, width: 2),
+                  ),
+                  child: const Icon(
+                    Icons.photo_camera_outlined,
+                    size: 13,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(width: 14),
+        const SizedBox(width: 16),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                business.name,
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 6),
-              StatusDot(isActive: business.isActive),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  const Icon(
-                    Icons.location_on,
-                    size: 15,
-                    color: Colors.redAccent,
-                  ),
-                  const SizedBox(width: 3),
-                  Expanded(
-                    child: Text(
-                      business.address,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: context.palette.textSecondary,
+              InkWell(
+                onTap: onEdit,
+                borderRadius: BorderRadius.circular(6),
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        business.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              GestureDetector(
-                onTap: onEdit,
-                child: const Row(
-                  children: [
-                    Icon(Icons.edit, size: 14, color: AppColors.purple),
-                    SizedBox(width: 4),
-                    Text(
-                      'Editar información',
-                      style: TextStyle(
-                        color: AppColors.purple,
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
-                      ),
+                    const SizedBox(width: 6),
+                    Icon(
+                      Icons.edit_outlined,
+                      size: 16,
+                      color: context.palette.textMuted,
                     ),
                   ],
                 ),
               ),
+              const SizedBox(height: 6),
+              _OpenChip(isActive: business.isActive),
+              const SizedBox(height: 12),
+              _MiniStats(business: business),
             ],
           ),
         ),
@@ -326,110 +339,106 @@ class _Header extends StatelessWidget {
   }
 }
 
-class _Performance extends StatelessWidget {
-  const _Performance({required this.business});
+/// Soft green "Abierto" / grey "Cerrado" chip under the business name.
+class _OpenChip extends StatelessWidget {
+  const _OpenChip({required this.isActive});
+
+  final bool isActive;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = isActive ? AppColors.badgeGreen : context.palette.textMuted;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 5),
+          Text(
+            isActive ? 'Abierto' : 'Cerrado',
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Compact views / favorites / rating row; deliberately low-key because a
+/// new business starts at zero.
+class _MiniStats extends StatelessWidget {
+  const _MiniStats({required this.business});
 
   final ProfileBusiness business;
 
   @override
   Widget build(BuildContext context) {
-    final stats = <_Stat>[
-      _Stat(
-        icon: Icons.visibility_outlined,
-        color: AppColors.purple,
-        value: _formatCount(business.viewsCount),
-        label: 'Vistas',
-      ),
-      _Stat(
-        icon: Icons.favorite,
-        color: Colors.redAccent,
-        value: _formatCount(business.followersCount),
-        label: 'Favoritos',
-      ),
-      _Stat(
-        icon: Icons.local_fire_department,
-        color: Colors.deepOrange,
-        value: _formatCount(business.activeOffersCount),
-        label: 'Ofertas activas',
-      ),
-      _Stat(
-        icon: Icons.star,
-        color: AppColors.star,
-        value: business.rating == null
-            ? '—'
-            : '${business.rating!.toStringAsFixed(1)} '
-                  '(${business.reviewsCount})',
-        label: 'Calificación',
-      ),
+    final rating = business.rating;
+    final stats = <(String, String)>[
+      (_formatCount(business.viewsCount), 'Vistas'),
+      (_formatCount(business.followersCount), 'Favoritos'),
+      (rating == null ? '—' : rating.toStringAsFixed(1), 'Calificación'),
     ];
 
-    return GridView.count(
-      crossAxisCount: 2,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 12,
-      crossAxisSpacing: 12,
-      childAspectRatio: 1.7,
-      children: stats.map((s) => _StatCard(stat: s)).toList(),
+    return IntrinsicHeight(
+      child: Row(
+        children: [
+          for (var i = 0; i < stats.length; i++) ...[
+            if (i > 0)
+              VerticalDivider(
+                width: 1,
+                thickness: 1,
+                color: context.palette.border,
+              ),
+            Expanded(
+              child: Column(
+                children: [
+                  Text(
+                    stats[i].$1,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: context.palette.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    stats[i].$2,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: context.palette.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
   static String _formatCount(int value) {
     if (value >= 1000) {
       final thousands = value / 1000;
-      return '${thousands.toStringAsFixed(thousands.truncateToDouble() == thousands ? 0 : 1)} mil';
+      return '${thousands.toStringAsFixed(thousands.truncateToDouble() == thousands ? 0 : 1)} mil';
     }
     return '$value';
-  }
-}
-
-class _Stat {
-  const _Stat({
-    required this.icon,
-    required this.color,
-    required this.value,
-    required this.label,
-  });
-
-  final IconData icon;
-  final Color color;
-  final String value;
-  final String label;
-}
-
-class _StatCard extends StatelessWidget {
-  const _StatCard({required this.stat});
-
-  final _Stat stat;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: BoxDecoration(
-        color: context.palette.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: context.palette.border),
-      ),
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(stat.icon, color: stat.color, size: 22),
-          const SizedBox(height: 6),
-          Text(
-            stat.value,
-            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 18),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            stat.label,
-            style: TextStyle(
-              fontSize: 12,
-              color: context.palette.textSecondary,
-            ),
-          ),
-        ],
-      ),
-    );
   }
 }
 
@@ -447,28 +456,27 @@ class _QuickActions extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
           child: _QuickAction(
-            icon: Icons.local_offer_outlined,
-            label: 'Crear oferta',
-            onTap: onCreateOffer,
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _QuickAction(
             icon: Icons.inventory_2_outlined,
-            label: 'Agregar producto',
+            label: 'Agregar\nproducto',
             onTap: onAddProduct,
           ),
         ),
-        const SizedBox(width: 12),
         Expanded(
           child: _QuickAction(
             icon: Icons.room_service_outlined,
-            label: 'Agregar servicio',
+            label: 'Agregar\nservicio',
             onTap: onAddService,
+          ),
+        ),
+        Expanded(
+          child: _QuickAction(
+            icon: Icons.local_offer_outlined,
+            label: 'Crear\noferta',
+            onTap: onCreateOffer,
           ),
         ),
       ],
@@ -492,21 +500,29 @@ class _QuickAction extends StatelessWidget {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 8),
-        decoration: BoxDecoration(
-          color: context.palette.surface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: context.palette.border),
-        ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
         child: Column(
           children: [
-            Icon(icon, color: AppColors.purple, size: 26),
-            const SizedBox(height: 8),
+            Container(
+              width: 76,
+              height: 76,
+              decoration: BoxDecoration(
+                color: context.palette.purpleSurface,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(icon, color: AppColors.purple, size: 32),
+            ),
+            const SizedBox(height: 10),
             Text(
               label,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              style: TextStyle(
+                fontSize: 13.5,
+                height: 1.25,
+                fontWeight: FontWeight.w500,
+                color: context.palette.textPrimary,
+              ),
             ),
           ],
         ),
@@ -520,6 +536,7 @@ class _ManageList extends StatelessWidget {
 
   final ValueChanged<String> onTap;
 
+  static const String info = 'Datos del negocio';
   static const String offers = 'Ofertas activas';
   static const String products = 'Productos';
   static const String services = 'Servicios';
@@ -528,6 +545,7 @@ class _ManageList extends StatelessWidget {
   static const String social = 'Redes sociales y página web';
 
   static const List<_ManageEntry> _entries = [
+    _ManageEntry(Icons.storefront_outlined, info),
     _ManageEntry(Icons.local_fire_department, offers),
     _ManageEntry(Icons.inventory_2_outlined, products),
     _ManageEntry(Icons.room_service_outlined, services),
