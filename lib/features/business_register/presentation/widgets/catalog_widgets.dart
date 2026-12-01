@@ -15,9 +15,78 @@ bool catalogFeedbackChanged(CatalogState previous, CatalogState current) =>
 void showCatalogFeedback(BuildContext context, CatalogState state) {
   final text = state.error ?? state.message;
   if (text == null) return;
-  ScaffoldMessenger.of(context)
-    ..clearSnackBars()
-    ..showSnackBar(SnackBar(content: Text(text)));
+  final messenger = ScaffoldMessenger.of(context)..clearSnackBars();
+  if (state.error == null && state.celebrate) {
+    messenger.showSnackBar(_successSnackBar(context, text));
+    return;
+  }
+  messenger.showSnackBar(SnackBar(content: Text(text)));
+}
+
+/// "¡Combo creado exitosamente! · Tu promoción ya está disponible." card.
+SnackBar _successSnackBar(BuildContext context, String title) {
+  const green = Color(0xFF22A45D);
+  return SnackBar(
+    behavior: SnackBarBehavior.floating,
+    backgroundColor: Colors.transparent,
+    elevation: 0,
+    padding: EdgeInsets.zero,
+    duration: const Duration(seconds: 4),
+    content: Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
+      decoration: BoxDecoration(
+        color: context.palette.surface,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: [
+          BoxShadow(
+            color: context.palette.shadow,
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Row(
+        children: [
+          const CircleAvatar(
+            radius: 20,
+            backgroundColor: green,
+            child: Icon(Icons.check_rounded, color: Colors.white, size: 26),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: green,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Tu promoción ya está disponible.',
+                  style: TextStyle(
+                    color: context.palette.textSecondary,
+                    fontSize: 13,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Cerrar',
+            icon: const Icon(Icons.close_rounded, color: AppColors.purple),
+            onPressed: () =>
+                ScaffoldMessenger.of(context).hideCurrentSnackBar(),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 /// Red-button confirmation dialog; resolves to true when confirmed.

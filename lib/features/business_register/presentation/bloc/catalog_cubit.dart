@@ -5,6 +5,7 @@ import '../../domain/entities/business_registration_failure.dart';
 import '../../domain/entities/catalog_item.dart';
 import '../../domain/entities/catalog_item_draft.dart';
 import '../../domain/entities/catalog_offer.dart';
+import '../../domain/entities/promotion_draft.dart';
 import '../../domain/repositories/catalog_repository.dart';
 import '../../domain/usecases/add_catalog_item_use_case.dart';
 import '../../domain/usecases/delete_catalog_item_use_case.dart';
@@ -12,6 +13,7 @@ import '../../domain/usecases/delete_offer_use_case.dart';
 import '../../domain/usecases/get_catalog_items_use_case.dart';
 import '../../domain/usecases/get_catalog_offers_use_case.dart';
 import '../../domain/usecases/save_flash_offer_use_case.dart';
+import '../../domain/usecases/save_promotion_use_case.dart';
 import '../../domain/usecases/set_catalog_item_active_use_case.dart';
 import '../../domain/usecases/set_offer_active_use_case.dart';
 import '../../domain/usecases/update_catalog_item_use_case.dart';
@@ -31,6 +33,7 @@ class CatalogCubit extends Cubit<CatalogState> {
        _setItemActive = SetCatalogItemActiveUseCase(repository),
        _deleteItem = DeleteCatalogItemUseCase(repository),
        _saveOffer = SaveFlashOfferUseCase(repository),
+       _savePromotion = SavePromotionUseCase(repository),
        _setOfferActive = SetOfferActiveUseCase(repository),
        _deleteOffer = DeleteOfferUseCase(repository),
        super(CatalogState(businessId: businessId));
@@ -42,6 +45,7 @@ class CatalogCubit extends Cubit<CatalogState> {
   final SetCatalogItemActiveUseCase _setItemActive;
   final DeleteCatalogItemUseCase _deleteItem;
   final SaveFlashOfferUseCase _saveOffer;
+  final SavePromotionUseCase _savePromotion;
   final SetOfferActiveUseCase _setOfferActive;
   final DeleteOfferUseCase _deleteOffer;
 
@@ -108,6 +112,18 @@ class CatalogCubit extends Cubit<CatalogState> {
     action: () => _saveOffer(item: item, offer: offer, offerId: offerId),
   );
 
+  /// Creates the promotion(s) in [draft], or updates offer [offerId].
+  Future<bool> savePromotion(PromotionDraft draft, {String? offerId}) => _write(
+    busyId: offerId ?? 'promotion',
+    success: offerId == null ? draft.type.createdMessage : 'Oferta actualizada',
+    celebrate: offerId == null,
+    action: () => _savePromotion(
+      businessId: state.businessId,
+      draft: draft,
+      offerId: offerId,
+    ),
+  );
+
   Future<bool> setOfferActive(CatalogOffer offer, {required bool isActive}) =>
       _write(
         busyId: offer.id,
@@ -127,6 +143,7 @@ class CatalogCubit extends Cubit<CatalogState> {
     required String busyId,
     required String success,
     required Future<void> Function() action,
+    bool celebrate = false,
   }) async {
     emit(
       state.copyWith(
@@ -142,6 +159,7 @@ class CatalogCubit extends Cubit<CatalogState> {
         state.copyWith(
           busyIds: {...state.busyIds}..remove(busyId),
           message: success,
+          celebrate: celebrate,
         ),
       );
       await load();

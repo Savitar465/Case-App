@@ -4,18 +4,25 @@ import 'package:flutter/services.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_palette.dart';
 import '../../domain/entities/catalog_item_draft.dart';
+import '../../domain/entities/promotion_draft.dart';
 
 /// Holds the flash-offer form values (price, validity, daily hours, repeat
 /// days) shared by the add-item form and the standalone offer form.
 class FlashOfferEditor extends ChangeNotifier {
-  FlashOfferEditor({FlashOffer? initial}) {
+  FlashOfferEditor({FlashOffer? initial, OfferWindow? window}) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    startDate = initial?.startDate ?? today;
-    endDate = initial?.endDate ?? today;
-    startTime = initial?.startTime ?? const TimeOfDay(hour: 8, minute: 0);
-    endTime = initial?.endTime ?? const TimeOfDay(hour: 21, minute: 0);
-    repeatWeekdays = {...?initial?.repeatWeekdays};
+    startDate = window?.startDate ?? initial?.startDate ?? today;
+    endDate = window?.endDate ?? initial?.endDate ?? today;
+    startTime =
+        window?.startTime ??
+        initial?.startTime ??
+        const TimeOfDay(hour: 8, minute: 0);
+    endTime =
+        window?.endTime ??
+        initial?.endTime ??
+        const TimeOfDay(hour: 21, minute: 0);
+    repeatWeekdays = {...?window?.repeatWeekdays, ...?initial?.repeatWeekdays};
     final price = initial?.price;
     if (price != null) priceController.text = formatAmount(price);
   }
@@ -84,11 +91,7 @@ class FlashOfferEditor extends ChangeNotifier {
       onError('El precio flash debe ser menor al precio normal');
       return null;
     }
-    final sameDay = startDate == endDate;
-    if (sameDay && _toMinutes(endTime) <= _toMinutes(startTime)) {
-      onError('La hora de finalización debe ser posterior a la de inicio');
-      return null;
-    }
+    if (buildWindow(onError: onError) == null) return null;
     return FlashOffer(
       price: flashPrice,
       startDate: startDate,
@@ -96,6 +99,26 @@ class FlashOfferEditor extends ChangeNotifier {
       startTime: startTime,
       endTime: endTime,
       repeatWeekdays: Set.unmodifiable(repeatWeekdays),
+    );
+  }
+
+  /// Validates the dates/hours and returns them, or reports the problem
+  /// through [onError] and returns null. [withRepeat] keeps the weekdays.
+  OfferWindow? buildWindow({
+    required ValueChanged<String> onError,
+    bool withRepeat = true,
+  }) {
+    final sameDay = startDate == endDate;
+    if (sameDay && _toMinutes(endTime) <= _toMinutes(startTime)) {
+      onError('La hora de finalización debe ser posterior a la de inicio');
+      return null;
+    }
+    return OfferWindow(
+      startDate: startDate,
+      endDate: endDate,
+      startTime: startTime,
+      endTime: endTime,
+      repeatWeekdays: withRepeat ? Set.unmodifiable(repeatWeekdays) : const {},
     );
   }
 
@@ -156,49 +179,77 @@ class FlashOfferFields extends StatelessWidget {
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _PickerField(
-                    label: 'Fecha de inicio',
-                    value: formatDate(editor.startDate),
-                    icon: Icons.calendar_today_outlined,
-                    onTap: () => editor.pickDate(context, isStart: true),
-                  ),
+            OfferScheduleFields(editor: editor, showRepeat: true),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Start/end date and hour pickers, plus the optional "Repetir" weekday
+/// row, bound to [editor]. Rebuilds itself when the editor changes.
+class OfferScheduleFields extends StatelessWidget {
+  const OfferScheduleFields({
+    super.key,
+    required this.editor,
+    this.showRepeat = false,
+  });
+
+  final FlashOfferEditor editor;
+  final bool showRepeat;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: editor,
+      builder: (context, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _PickerField(
+                  label: 'Fecha de inicio',
+                  value: formatDate(editor.startDate),
+                  icon: Icons.calendar_today_outlined,
+                  onTap: () => editor.pickDate(context, isStart: true),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _PickerField(
-                    label: 'Fecha de finalización',
-                    value: formatDate(editor.endDate),
-                    icon: Icons.calendar_today_outlined,
-                    onTap: () => editor.pickDate(context, isStart: false),
-                  ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _PickerField(
+                  label: 'Fecha de finalización',
+                  value: formatDate(editor.endDate),
+                  icon: Icons.calendar_today_outlined,
+                  onTap: () => editor.pickDate(context, isStart: false),
                 ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            Row(
-              children: [
-                Expanded(
-                  child: _PickerField(
-                    label: 'Hora de inicio',
-                    value: formatTime(editor.startTime),
-                    icon: Icons.schedule_outlined,
-                    onTap: () => editor.pickTime(context, isStart: true),
-                  ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          Row(
+            children: [
+              Expanded(
+                child: _PickerField(
+                  label: 'Hora de inicio',
+                  value: formatTime(editor.startTime),
+                  icon: Icons.schedule_outlined,
+                  onTap: () => editor.pickTime(context, isStart: true),
                 ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _PickerField(
-                    label: 'Hora de finalización',
-                    value: formatTime(editor.endTime),
-                    icon: Icons.schedule_outlined,
-                    onTap: () => editor.pickTime(context, isStart: false),
-                  ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _PickerField(
+                  label: 'Hora de finalización',
+                  value: formatTime(editor.endTime),
+                  icon: Icons.schedule_outlined,
+                  onTap: () => editor.pickTime(context, isStart: false),
                 ),
-              ],
-            ),
+              ),
+            ],
+          ),
+          if (showRepeat) ...[
             const SizedBox(height: 20),
             const FormLabel('Repetir la oferta (opcional)'),
             _WeekdayPicker(
@@ -206,7 +257,7 @@ class FlashOfferFields extends StatelessWidget {
               onToggle: editor.toggleWeekday,
             ),
           ],
-        ),
+        ],
       ),
     );
   }

@@ -5,6 +5,7 @@ import '../../domain/entities/business_registration_failure.dart';
 import '../../domain/entities/catalog_item.dart';
 import '../../domain/entities/catalog_item_draft.dart';
 import '../../domain/entities/catalog_offer.dart';
+import '../../domain/entities/promotion_draft.dart';
 import '../../domain/repositories/catalog_repository.dart';
 import '../datasources/remote/catalog_remote_data_source.dart';
 
@@ -45,6 +46,19 @@ class CatalogRepositoryImpl implements CatalogRepository {
     String? offerId,
   }) =>
       _run(() => _remote.saveOffer(item: item, offer: offer, offerId: offerId));
+
+  @override
+  Future<void> savePromotion({
+    required String businessId,
+    required PromotionDraft draft,
+    String? offerId,
+  }) => _run(
+    () => _remote.savePromotion(
+      businessId: businessId,
+      draft: draft,
+      offerId: offerId,
+    ),
+  );
 
   @override
   Future<void> setOfferActive(String offerId, {required bool isActive}) =>

@@ -10,6 +10,7 @@ class CatalogState extends Equatable {
     this.busyIds = const {},
     this.error,
     this.message,
+    this.celebrate = false,
   });
 
   final String businessId;
@@ -27,6 +28,9 @@ class CatalogState extends Equatable {
   /// Last success notice, shown as a snackbar.
   final String? message;
 
+  /// [message] announces a newly created promotion (shown as a banner).
+  final bool celebrate;
+
   List<CatalogItem> itemsOf(CatalogItemKind kind) =>
       items.where((item) => item.kind == kind).toList();
 
@@ -40,6 +44,7 @@ class CatalogState extends Equatable {
     bool clearError = false,
     String? message,
     bool clearMessage = false,
+    bool? celebrate,
   }) {
     return CatalogState(
       businessId: businessId,
@@ -50,6 +55,7 @@ class CatalogState extends Equatable {
       busyIds: busyIds ?? this.busyIds,
       error: clearError ? null : error ?? this.error,
       message: clearMessage ? null : message ?? this.message,
+      celebrate: celebrate ?? (message != null ? false : this.celebrate),
     );
   }
 
@@ -63,5 +69,6 @@ class CatalogState extends Equatable {
     busyIds,
     error,
     message,
+    celebrate,
   ];
 }

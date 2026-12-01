@@ -13,9 +13,12 @@ class OfferRemoteDataSource {
   static const String _followsTable = 'business_follows';
   static const String _imagesBucket = 'vikus';
 
+  // `items!offers_item_id_fkey`: offers also reach items through the combo
+  // join table `offer_items`, so the direct FK must be named.
   static const String _detailSelect =
       '*, businesses(name, whatsapp, latitude, longitude, '
-      'categories(name_es, icon)), items(price, currency, stock)';
+      'categories(name_es, icon)), '
+      'items!offers_item_id_fkey(price, currency, stock)';
 
   Future<List<OfferModel>> fetchOffers(String businessId) async {
     try {
