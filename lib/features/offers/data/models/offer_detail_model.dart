@@ -23,6 +23,8 @@ class OfferDetailModel extends OfferDetail {
     super.dailyStartMinute,
     super.dailyEndMinute,
     super.repeatWeekdays,
+    super.buyQuantity,
+    super.payQuantity,
   });
 
   /// Builds from an `offers` row selected with
@@ -36,6 +38,9 @@ class OfferDetailModel extends OfferDetail {
     final category = business['categories'] as Map<String, dynamic>?;
     final item = json['items'] as Map<String, dynamic>?;
     final currency = (item?['currency'] as String?)?.trim();
+    final discountValue = _readDouble(json['discount_value']) ?? 0;
+    final comboPrice = _readDouble(json['combo_price']);
+    final isQuantity = json['promo_type'] == 'quantity';
     return OfferDetailModel(
       id: json['id'] as String,
       businessId: json['business_id'] as String,
@@ -43,7 +48,7 @@ class OfferDetailModel extends OfferDetail {
       title: (json['title'] as String?) ?? '',
       description: (json['description'] as String?) ?? '',
       discountType: discountTypeFromLabel(json['discount_type'] as String?),
-      discountValue: _readDouble(json['discount_value']) ?? 0,
+      discountValue: discountValue,
       // `timestamp without time zone`: the stored value is local wall time.
       endDate:
           DateTime.tryParse(json['end_date']?.toString() ?? '') ??
@@ -54,7 +59,11 @@ class OfferDetailModel extends OfferDetail {
       businessWhatsapp: business['whatsapp'] as String?,
       businessLatitude: _readDouble(business['latitude']),
       businessLongitude: _readDouble(business['longitude']),
-      originalPrice: _readDouble(item?['price']),
+      // Combos have no single item: their regular price is the combo price
+      // plus the stored savings (discount_value).
+      originalPrice:
+          _readDouble(item?['price']) ??
+          (comboPrice == null ? null : comboPrice + discountValue),
       currency: _currencyLabel(currency),
       stock: (item?['stock'] as num?)?.toInt(),
       dailyStartMinute: _readMinute(json['start_time']),
@@ -63,6 +72,8 @@ class OfferDetailModel extends OfferDetail {
           .map((day) => int.tryParse(day.toString()))
           .whereType<int>()
           .toList(),
+      buyQuantity: isQuantity ? _readInt(json['buy_quantity']) : null,
+      payQuantity: isQuantity ? _readInt(json['pay_quantity']) : null,
     );
   }
 
@@ -80,6 +91,8 @@ class OfferDetailModel extends OfferDetail {
     if (value is num) return value.toDouble();
     return double.tryParse(value.toString());
   }
+
+  static int? _readInt(dynamic value) => _readDouble(value)?.toInt();
 
   /// `HH:mm:ss` → minutes since midnight.
   static int? _readMinute(dynamic value) {

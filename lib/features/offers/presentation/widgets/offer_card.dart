@@ -34,6 +34,8 @@ abstract final class OfferFormat {
 
   /// Badge text: "-20%", or the amount off when no percentage is computable.
   static String badge(OfferDetail offer) {
+    final quantity = offer.quantityLabel;
+    if (quantity != null) return quantity;
     final percent = offer.discountPercent;
     if (percent != null && percent > 0) return '-$percent%';
     if (offer.discountType == DiscountType.fixedAmount) {
@@ -245,6 +247,9 @@ class OfferPriceRow extends StatelessWidget {
   }
 
   String get _discountText {
+    if (offer.isQuantityPromo) {
+      return 'Lleva ${offer.buyQuantity} y paga ${offer.payQuantity}';
+    }
     final percent = offer.discountPercent;
     if (percent != null && percent > 0) return '$percent% de descuento';
     return '${OfferFormat.price(offer.discountValue, offer.currency)} de descuento';

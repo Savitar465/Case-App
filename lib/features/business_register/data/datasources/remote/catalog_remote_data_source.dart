@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../../../domain/entities/catalog_item.dart';
 import '../../../domain/entities/catalog_item_draft.dart';
 import '../../../domain/entities/catalog_offer.dart';
+import '../../../domain/entities/promotion_draft.dart';
 
 /// Products, services and flash offers of a business, plus the storage
 /// upload helper shared with business registration.
@@ -25,6 +26,7 @@ class CatalogRemoteDataSource {
   static const String _itemsTable = 'items';
   static const String _itemImagesTable = 'item_images';
   static const String _offersTable = 'offers';
+  static const String _offerItemsTable = 'offer_items';
   static const String _currency = 'BOB';
   static const String _imagesBucket = 'vikus';
   static const Uuid _uuid = Uuid();
@@ -50,7 +52,12 @@ class CatalogRemoteDataSource {
           await _client
                   .schema(_schema)
                   .from(_offersTable)
-                  .select('*, items(name, price)')
+                  // `offers` reaches `items` both directly (item_id) and
+                  // through `offer_items`, so the FK must be named.
+                  .select(
+                    '*, items!offers_item_id_fkey(name, price), '
+                    'offer_items(item_id, quantity)',
+                  )
                   .eq('business_id', businessId)
                   .order('created_at', ascending: false)
               as List<dynamic>;
@@ -185,6 +192,181 @@ class CatalogRemoteDataSource {
       }
     });
   }
+
+  Future<void> savePromotion({
+    required String businessId,
+    required PromotionDraft draft,
+    String? offerId,
+  }) {
+    return _guard(() async {
+      final user = _requireUser();
+      final now = DateTime.now().toIso8601String();
+      if (draft.type == PromotionType.combo) {
+        await _saveCombo(
+          businessId: businessId,
+          draft: draft,
+          offerId: offerId,
+          userId: user.id,
+          now: now,
+        );
+        return;
+      }
+
+      final rows = [
+        for (final line in draft.lines)
+          _promotionRow(businessId: businessId, draft: draft, line: line),
+      ];
+      final offers = _client.schema(_schema).from(_offersTable);
+      if (offerId == null) {
+        await offers.insert([
+          for (final row in rows)
+            {
+              ...row,
+              'is_active': true,
+              'created_by': user.id,
+              'created_at': now,
+            },
+        ]);
+      } else {
+        // Editing touches exactly one offer, i.e. one line.
+        await offers
+            .update({...rows.first, 'updated_by': user.id, 'updated_at': now})
+            .eq('id', offerId);
+      }
+    });
+  }
+
+  Future<void> _saveCombo({
+    required String businessId,
+    required PromotionDraft draft,
+    required String? offerId,
+    required String userId,
+    required String now,
+  }) async {
+    final id = offerId ?? _uuid.v4();
+    var imagePath = draft.existingImagePath;
+    final newPhoto = draft.imagePath;
+    if (newPhoto != null) {
+      imagePath = await uploadPhoto(
+        folder: '$businessId/offers',
+        localPath: newPhoto,
+      );
+    }
+    // Without its own photo the combo shows its first item's photo.
+    imagePath ??= draft.lines
+        .map((line) => line.item.photoStoragePath)
+        .whereType<String>()
+        .firstOrNull;
+
+    final row = {
+      ..._windowColumns(draft),
+      'business_id': businessId,
+      'item_id': null,
+      'promo_type': PromotionType.combo.remoteName,
+      'title': draft.comboTitle,
+      'description': [
+        for (final line in draft.lines) '${line.quantity}× ${line.item.name}',
+      ].join(', '),
+      'discount_type': 'fixed_amount',
+      'discount_value': (draft.comboRegularPrice - draft.comboPrice).clamp(
+        0,
+        double.infinity,
+      ),
+      'combo_price': draft.comboPrice,
+      'buy_quantity': null,
+      'pay_quantity': null,
+      'image_url': imagePath,
+    };
+
+    final offers = _client.schema(_schema).from(_offersTable);
+    final offerItems = _client.schema(_schema).from(_offerItemsTable);
+    if (offerId == null) {
+      await offers.insert({
+        ...row,
+        'id': id,
+        'is_active': true,
+        'created_by': userId,
+        'created_at': now,
+      });
+    } else {
+      await offers
+          .update({...row, 'updated_by': userId, 'updated_at': now})
+          .eq('id', id);
+      await offerItems.delete().eq('offer_id', id);
+    }
+    await offerItems.insert([
+      for (final line in draft.lines)
+        {'offer_id': id, 'item_id': line.item.id, 'quantity': line.quantity},
+    ]);
+  }
+
+  /// One `offers` row for a flash, discount or quantity [line].
+  Map<String, dynamic> _promotionRow({
+    required String businessId,
+    required PromotionDraft draft,
+    required PromotionLine line,
+  }) {
+    final item = line.item;
+    final (String discountType, num discountValue) = switch (draft.type) {
+      PromotionType.flash => (
+        'fixed_amount',
+        (item.price - (line.offerPrice ?? item.price)).clamp(
+          0,
+          double.infinity,
+        ),
+      ),
+      PromotionType.discount => (
+        draft.discountMode == DiscountMode.percentage
+            ? 'percentage'
+            : 'fixed_amount',
+        draft.discountValue,
+      ),
+      // Equivalent per-unit discount, so views that only understand
+      // percentages still show something sensible ("3x1" ≈ -67%).
+      PromotionType.quantity => (
+        'percentage',
+        ((1 - draft.payQuantity / draft.buyQuantity) * 10000).round() / 100,
+      ),
+      PromotionType.combo => throw StateError('Combos use _saveCombo'),
+    };
+    final isQuantity = draft.type == PromotionType.quantity;
+    return {
+      ..._windowColumns(draft),
+      'business_id': businessId,
+      'item_id': item.id,
+      'promo_type': draft.type.remoteName,
+      'title': item.name,
+      'description': isQuantity
+          ? 'Lleva ${draft.buyQuantity} y paga ${draft.payQuantity}'
+          : item.description ?? '',
+      'discount_type': discountType,
+      'discount_value': discountValue,
+      'buy_quantity': isQuantity ? draft.buyQuantity : null,
+      'pay_quantity': isQuantity ? draft.payQuantity : null,
+      'combo_price': null,
+      'image_url': item.photoStoragePath,
+    };
+  }
+
+  /// Validity columns. Only flash offers have a daily window and repeat
+  /// days; the other types run continuously from start to end.
+  Map<String, dynamic> _windowColumns(PromotionDraft draft) {
+    final window = draft.window;
+    final isFlash = draft.type == PromotionType.flash;
+    return {
+      'start_date': window.startsAt.toIso8601String(),
+      'end_date': window.endsAt.toIso8601String(),
+      'start_time': isFlash ? _timeOf(window.startTime) : null,
+      'end_time': isFlash ? _timeOf(window.endTime) : null,
+      'repeat_days': isFlash
+          ? (window.repeatWeekdays.toList()..sort())
+          : const <int>[],
+    };
+  }
+
+  static String _timeOf(TimeOfDay t) =>
+      '${t.hour.toString().padLeft(2, '0')}:'
+      '${t.minute.toString().padLeft(2, '0')}:00';
 
   Future<void> setOfferActive(String offerId, {required bool isActive}) {
     return _guard(() async {
@@ -328,6 +510,7 @@ class CatalogRemoteDataSource {
     return {
       'business_id': businessId,
       'item_id': itemId,
+      'promo_type': PromotionType.flash.remoteName,
       'title': title,
       'description': description ?? '',
       'discount_type': 'fixed_amount',
@@ -373,11 +556,21 @@ class CatalogRemoteDataSource {
 
   CatalogOffer _offerFromRow(Map<String, dynamic> row) {
     final item = row['items'] as Map<String, dynamic>?;
+    final type = PromotionTypeX.fromRemote(row['promo_type'] as String?);
     final value = (row['discount_value'] as num?)?.toDouble() ?? 0;
-    final normal = (item?['price'] as num?)?.toDouble() ?? 0;
-    final flash = row['discount_type'] == 'percentage'
+    final isPercentage = row['discount_type'] == 'percentage';
+    final comboPrice = (row['combo_price'] as num?)?.toDouble();
+    final isCombo = type == PromotionType.combo;
+    // A combo's "normal" price is its regular total (combo price + savings).
+    final normal = isCombo
+        ? (comboPrice ?? 0) + value
+        : (item?['price'] as num?)?.toDouble() ?? 0;
+    final flash = isCombo
+        ? comboPrice ?? 0
+        : isPercentage
         ? normal * (1 - value / 100)
         : normal - value;
+    final rawImage = row['image_url'] as String?;
 
     final start = _parseDate(row['start_date']);
     final end = _parseDate(row['end_date']);
@@ -392,7 +585,24 @@ class CatalogRemoteDataSource {
       normalPrice: normal,
       flashPrice: flash < 0 ? 0 : flash,
       isActive: row['is_active'] as bool? ?? true,
-      imageUrl: _publicUrl(row['image_url'] as String?),
+      imageUrl: _publicUrl(rawImage),
+      imagePath: _isExternal(rawImage) ? null : rawImage,
+      promoType: type,
+      discountMode: isPercentage
+          ? DiscountMode.percentage
+          : DiscountMode.fixedAmount,
+      discountValue: value,
+      buyQuantity: (row['buy_quantity'] as num?)?.toInt(),
+      payQuantity: (row['pay_quantity'] as num?)?.toInt(),
+      comboPrice: comboPrice,
+      comboItems: [
+        for (final entry in row['offer_items'] as List<dynamic>? ?? const [])
+          if (entry is Map<String, dynamic> && entry['item_id'] is String)
+            OfferComboItem(
+              itemId: entry['item_id'] as String,
+              quantity: (entry['quantity'] as num?)?.toInt() ?? 1,
+            ),
+      ],
       schedule: FlashOffer(
         price: flash < 0 ? 0 : flash,
         startDate: DateTime(start.year, start.month, start.day),

@@ -28,6 +28,8 @@ class OfferDetail extends Equatable {
     this.dailyStartMinute,
     this.dailyEndMinute,
     this.repeatWeekdays = const [],
+    this.buyQuantity,
+    this.payQuantity,
   });
 
   final String id;
@@ -63,12 +65,23 @@ class OfferDetail extends Equatable {
   /// `DateTime.weekday` values the flash window repeats on (empty = every day).
   final List<int> repeatWeekdays;
 
+  /// "Lleva [buyQuantity] y paga [payQuantity]" promotions; null otherwise.
+  final int? buyQuantity;
+  final int? payQuantity;
+
   bool get isFlash => dailyEndMinute != null;
 
+  bool get isQuantityPromo => buyQuantity != null && payQuantity != null;
+
+  /// "3x1" for quantity promotions.
+  String? get quantityLabel =>
+      isQuantityPromo ? '${buyQuantity}x$payQuantity' : null;
+
   /// Price after the discount, when the offer is linked to a priced item.
+  /// Null for quantity promotions: the unit price itself doesn't change.
   double? get finalPrice {
     final price = originalPrice;
-    if (price == null) return null;
+    if (price == null || isQuantityPromo) return null;
     final result = switch (discountType) {
       DiscountType.percentage => price * (1 - discountValue / 100),
       DiscountType.fixedAmount => price - discountValue,
@@ -151,5 +164,7 @@ class OfferDetail extends Equatable {
     dailyStartMinute,
     dailyEndMinute,
     repeatWeekdays,
+    buyQuantity,
+    payQuantity,
   ];
 }

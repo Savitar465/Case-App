@@ -6,15 +6,21 @@ import '../../../../core/theme/app_palette.dart';
 import '../../domain/entities/catalog_item.dart';
 import '../../domain/entities/catalog_item_draft.dart';
 import '../../domain/entities/catalog_offer.dart';
+import '../../domain/entities/promotion_draft.dart';
 import '../../domain/repositories/catalog_repository.dart';
 import '../bloc/catalog_cubit.dart';
 import '../widgets/catalog_widgets.dart';
 import '../widgets/flash_offer_fields.dart';
 import 'catalog_list_page.dart';
-import 'flash_offer_form_page.dart';
+import 'create_offer/combo_promotion_page.dart';
+import 'create_offer/discount_promotion_page.dart';
+import 'create_offer/flash_promotion_page.dart';
+import 'create_offer/quantity_promotion_page.dart';
+import 'create_offer/select_offer_items_page.dart';
 
-/// Owner list of a business's flash offers ("Ofertas activas" on the
-/// dashboard): create, edit, pause/activate and delete.
+/// Owner list of a business's offers ("Ofertas activas" on the dashboard):
+/// create (flash, discount, quantity or combo), edit, pause/activate and
+/// delete.
 class ManageOffersPage extends StatelessWidget {
   const ManageOffersPage({
     super.key,
@@ -53,6 +59,7 @@ class _ManageOffersView extends StatefulWidget {
 class _ManageOffersViewState extends State<_ManageOffersView> {
   late bool _pendingCreate = widget.openCreateOnStart;
 
+  /// "Crear oferta": pick items → promotion type → configure.
   Future<void> _create() async {
     final cubit = context.read<CatalogCubit>();
     final items = cubit.state.items.where((item) => item.isActive).toList();
@@ -60,46 +67,100 @@ class _ManageOffersViewState extends State<_ManageOffersView> {
       await _askForItem();
       return;
     }
-    final result = await Navigator.of(context).push<FlashOfferFormResult>(
-      MaterialPageRoute(builder: (_) => FlashOfferFormPage(items: items)),
+    final draft = await Navigator.of(context).push<PromotionDraft>(
+      MaterialPageRoute(builder: (_) => SelectOfferItemsPage(items: items)),
     );
-    if (result != null) {
-      await cubit.saveOffer(item: result.item, offer: result.offer);
-    }
+    if (draft != null) await cubit.savePromotion(draft);
   }
 
   Future<void> _edit(CatalogOffer offer) async {
     final cubit = context.read<CatalogCubit>();
-    final item = _itemOf(offer);
-    if (item == null) {
+    final page = _editPageFor(offer);
+    if (page == null) {
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
         ..showSnackBar(
           const SnackBar(
             content: Text(
-              'Esta oferta no está vinculada a un producto y no se puede '
+              'Esta oferta no está vinculada a tus productos y no se puede '
               'editar. Puedes pausarla o eliminarla.',
             ),
           ),
         );
       return;
     }
-    final result = await Navigator.of(context).push<FlashOfferFormResult>(
-      MaterialPageRoute(
-        builder: (_) => FlashOfferFormPage(
-          items: [item],
-          initialItem: item,
-          initialOffer: offer.schedule,
-        ),
-      ),
+    final draft = await Navigator.of(
+      context,
+    ).push<PromotionDraft>(MaterialPageRoute(builder: (_) => page));
+    if (draft != null) await cubit.savePromotion(draft, offerId: offer.id);
+  }
+
+  /// The configuration page prefilled with [offer], or null when its items
+  /// are gone (legacy business-wide offers, deleted products).
+  Widget? _editPageFor(CatalogOffer offer) {
+    final schedule = offer.schedule;
+    final window = OfferWindow(
+      startDate: schedule.startDate,
+      endDate: schedule.endDate,
+      startTime: schedule.startTime,
+      endTime: schedule.endTime,
+      repeatWeekdays: schedule.repeatWeekdays,
     );
-    if (result != null) {
-      await cubit.saveOffer(
-        item: result.item,
-        offer: result.offer,
-        offerId: offer.id,
+    if (offer.promoType == PromotionType.combo) {
+      final lines = [
+        for (final entry in offer.comboItems)
+          if (_itemById(entry.itemId) case final item?)
+            PromotionLine(item: item, quantity: entry.quantity),
+      ];
+      if (lines.isEmpty) return null;
+      final items = context.read<CatalogCubit>().state.items;
+      return ComboPromotionPage(
+        items: [for (final line in lines) line.item],
+        allItems: items.where((item) => item.isActive).toList(),
+        initialImageUrl: offer.imageUrl,
+        initial: PromotionDraft(
+          type: PromotionType.combo,
+          window: window,
+          lines: lines,
+          comboPrice: offer.comboPrice ?? offer.flashPrice,
+          existingImagePath: offer.imagePath,
+        ),
       );
     }
+    final itemId = offer.itemId;
+    final item = itemId == null ? null : _itemById(itemId);
+    if (item == null) return null;
+    return switch (offer.promoType) {
+      PromotionType.flash => FlashPromotionPage(
+        items: [item],
+        initial: PromotionDraft(
+          type: PromotionType.flash,
+          window: window,
+          lines: [PromotionLine(item: item, offerPrice: offer.flashPrice)],
+        ),
+      ),
+      PromotionType.discount => DiscountPromotionPage(
+        items: [item],
+        initial: PromotionDraft(
+          type: PromotionType.discount,
+          window: window,
+          lines: [PromotionLine(item: item)],
+          discountMode: offer.discountMode,
+          discountValue: offer.discountValue,
+        ),
+      ),
+      PromotionType.quantity => QuantityPromotionPage(
+        items: [item],
+        initial: PromotionDraft(
+          type: PromotionType.quantity,
+          window: window,
+          lines: [PromotionLine(item: item)],
+          buyQuantity: offer.buyQuantity ?? 2,
+          payQuantity: offer.payQuantity ?? 1,
+        ),
+      ),
+      PromotionType.combo => null,
+    };
   }
 
   Future<void> _delete(CatalogOffer offer) async {
@@ -133,8 +194,8 @@ class _ManageOffersViewState extends State<_ManageOffersView> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Las ofertas flash se aplican a uno de tus productos o '
-                'servicios activos.',
+                'Las ofertas se aplican a tus productos o servicios '
+                'activos.',
                 style: TextStyle(color: sheetContext.palette.textSecondary),
               ),
               const SizedBox(height: 16),
@@ -175,9 +236,9 @@ class _ManageOffersViewState extends State<_ManageOffersView> {
     await cubit.load();
   }
 
-  CatalogItem? _itemOf(CatalogOffer offer) {
+  CatalogItem? _itemById(String id) {
     for (final item in context.read<CatalogCubit>().state.items) {
-      if (item.id == offer.itemId) return item;
+      if (item.id == id) return item;
     }
     return null;
   }
@@ -215,7 +276,7 @@ class _ManageOffersViewState extends State<_ManageOffersView> {
         onPressed: _create,
         backgroundColor: AppColors.purple,
         foregroundColor: Colors.white,
-        icon: const Icon(Icons.bolt_rounded),
+        icon: const Icon(Icons.local_offer_rounded),
         label: const Text('Crear oferta'),
       ),
       body: BlocConsumer<CatalogCubit, CatalogState>(
@@ -245,8 +306,8 @@ class _ManageOffersViewState extends State<_ManageOffersView> {
                   const CatalogEmptyState(
                     icon: Icons.local_fire_department_outlined,
                     message:
-                        'Aún no tienes ofertas. Crea una oferta flash para '
-                        'atraer más clientes.',
+                        'Aún no tienes ofertas. Crea una oferta, descuento, '
+                        'promoción o combo para atraer más clientes.',
                   ),
                 for (final offer in offers) ...[
                   _OfferTile(
@@ -297,14 +358,19 @@ class _OfferTile extends StatelessWidget {
       CatalogOfferStatus.paused => ('Pausada', Colors.grey),
       CatalogOfferStatus.expired => ('Vencida', Colors.redAccent),
     };
+    final type = offer.promoType.title;
+    final buy = offer.buyQuantity;
+    final pay = offer.payQuantity;
     return CatalogTile(
       imageUrl: offer.imageUrl,
       fallbackIcon: Icons.local_fire_department_outlined,
       title: offer.itemName,
-      subtitle: offer.normalPrice > 0
-          ? 'Bs ${formatAmount(offer.normalPrice)} → '
+      subtitle: offer.promoType == PromotionType.quantity && buy != null
+          ? '$type: ${buy}x$pay · Bs ${formatAmount(offer.normalPrice)} c/u'
+          : offer.normalPrice > 0
+          ? '$type: Bs ${formatAmount(offer.normalPrice)} → '
                 'Bs ${formatAmount(offer.flashPrice)}'
-          : 'Precio flash: Bs ${formatAmount(offer.flashPrice)}',
+          : '$type: Bs ${formatAmount(offer.flashPrice)}',
       detail:
           '${formatDate(schedule.startDate)} – ${formatDate(schedule.endDate)}'
           ' · ${formatTime(schedule.startTime)}–${formatTime(schedule.endTime)}',
