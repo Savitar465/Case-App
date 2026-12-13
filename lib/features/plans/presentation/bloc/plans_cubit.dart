@@ -34,9 +34,9 @@ class PlansCubit extends Cubit<PlansState> {
   final GetActiveSubscriptionUseCase _getActiveSubscription;
 
   static const List<Plan> defaultFallbackPlans = [
-    Plan(id: 'default-basico', name: 'Básico', price: 0),
-    Plan(id: 'default-pro', name: 'Vikus Pro', price: 34.99),
-    Plan(id: 'default-premium', name: 'Vikus Premium', price: 50),
+    Plan(id: 'default-basico', name: 'Básico', price: 0, maxItems: 10),
+    Plan(id: 'default-pro', name: 'Vikus Pro', price: 34.99, maxItems: 30),
+    Plan(id: 'default-premium', name: 'Vikus Premium', price: 50, maxItems: 40),
   ];
 
   // ─── Carga inicial ──────────────────────────────────────────────────────────
@@ -49,16 +49,29 @@ class PlansCubit extends Cubit<PlansState> {
           ? List<Plan>.of(fetched)
           : defaultFallbackPlans;
 
+      ProSubscription? activeSub = state.activeSubscription;
+      try {
+        activeSub = await _getActiveSubscription();
+      } catch (_) {
+        // Non-blocking: keep existing activeSubscription if lookup fails.
+      }
+
+      final nextState = state.copyWith(
+        isLoading: false,
+        plans: plans,
+        activeSubscription: activeSub,
+      );
       final selected = plans.firstWhere(
-        (p) => p == state.selectedPlan,
+        (p) => p == state.selectedPlan && nextState.canUpgradeTo(p),
         orElse: () => plans.firstWhere(
-          (p) => p.name.toLowerCase().contains('pro'),
-          orElse: () => plans.first,
+          (p) => nextState.canUpgradeTo(p),
+          orElse: () => plans.firstWhere(
+            (p) => p.name.toLowerCase().contains('pro'),
+            orElse: () => plans.first,
+          ),
         ),
       );
-      emit(
-        state.copyWith(isLoading: false, plans: plans, selectedPlan: selected),
-      );
+      emit(nextState.copyWith(selectedPlan: selected));
     } on PlansFailure catch (failure) {
       emit(
         state.copyWith(
@@ -140,6 +153,14 @@ class PlansCubit extends Cubit<PlansState> {
       emit(state.copyWith(error: 'Debes seleccionar un plan'));
       return;
     }
+    if (!state.canUpgradeTo(plan)) {
+      emit(
+        state.copyWith(
+          error: 'Solo puedes contratar un plan superior al que ya tienes',
+        ),
+      );
+      return;
+    }
 
     emit(
       state.copyWith(
@@ -199,6 +220,7 @@ class PlansCubit extends Cubit<PlansState> {
           isConfirmingPayment: false,
           subscriptionSuccess: true,
           pendingSubscription: confirmed,
+          activeSubscription: confirmed,
           myBusinesses: updatedList,
           successMessage: successMsg,
         ),
@@ -217,7 +239,9 @@ class PlansCubit extends Cubit<PlansState> {
 
   Future<void> loadActiveSubscription() async {
     try {
-      await _getActiveSubscription();
+      final sub = await _getActiveSubscription();
+      if (isClosed) return;
+      emit(state.copyWith(activeSubscription: sub));
     } catch (_) {
       // No bloqueante: ignorar si falla
     }

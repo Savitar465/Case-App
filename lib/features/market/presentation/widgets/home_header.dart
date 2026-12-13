@@ -3,6 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:market_app/core/theme/app_colors.dart';
 import 'package:market_app/features/market/presentation/bloc/market_cubit.dart';
 import 'package:market_app/features/market/presentation/widgets/category_strip.dart';
+import 'package:market_app/features/notifications/presentation/bloc/notifications_cubit.dart';
+import 'package:market_app/features/notifications/presentation/pages/notifications_page.dart';
 
 export 'home_search_field.dart';
 
@@ -97,12 +99,26 @@ class HomeHeader extends StatelessWidget {
             ),
             const Spacer(),
           ],
-          IconButton(
-            tooltip: 'Notificaciones',
-            onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(content: Text('No tienes notificaciones nuevas')),
+          BlocSelector<NotificationsCubit, NotificationsState, int>(
+            selector: (state) => state.unreadCount,
+            builder: (context, unreadCount) => IconButton(
+              tooltip: 'Notificaciones',
+              onPressed: () =>
+                  Navigator.of(context).pushNamed(NotificationsPage.routeName),
+              icon: Badge(
+                isLabelVisible: unreadCount > 0,
+                backgroundColor: AppColors.purple,
+                label: Text(
+                  unreadCount > 99 ? '99+' : '$unreadCount',
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                child: const Icon(Icons.notifications_none_rounded, size: 28),
+              ),
             ),
-            icon: const Icon(Icons.notifications_none_rounded, size: 28),
           ),
         ],
       ),

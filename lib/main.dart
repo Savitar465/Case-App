@@ -44,6 +44,17 @@ import 'features/market/data/datasources/market_remote_data_source.dart';
 import 'features/market/data/repositories/market_repository_impl.dart';
 import 'features/market/domain/repositories/market_repository.dart';
 import 'features/market/presentation/pages/market_home_page.dart';
+import 'features/notifications/data/datasources/local/notifications_local_data_source.dart';
+import 'features/notifications/data/datasources/remote/notifications_remote_data_source.dart';
+import 'features/notifications/data/repositories/notifications_repository_impl.dart';
+import 'features/notifications/domain/repositories/notifications_repository.dart';
+import 'features/notifications/domain/usecases/delete_notification_use_case.dart';
+import 'features/notifications/domain/usecases/mark_all_notifications_read_use_case.dart';
+import 'features/notifications/domain/usecases/mark_notification_read_use_case.dart';
+import 'features/notifications/domain/usecases/refresh_notifications_use_case.dart';
+import 'features/notifications/domain/usecases/watch_notifications_use_case.dart';
+import 'features/notifications/presentation/bloc/notifications_cubit.dart';
+import 'features/notifications/presentation/pages/notifications_page.dart';
 import 'features/offers/data/datasources/remote/offer_remote_data_source.dart';
 import 'features/offers/data/repositories/offer_repository_impl.dart';
 import 'features/offers/domain/repositories/offer_repository.dart';
@@ -153,6 +164,11 @@ _AppDependencies _buildDependencies(SupabaseClient supabase) {
     remoteDataSource: PlansRemoteDataSource(supabase),
   );
 
+  final notificationsRepository = NotificationsRepositoryImpl(
+    remoteDataSource: NotificationsRemoteDataSource(supabase),
+    localDataSource: NotificationsLocalDataSource(),
+  );
+
   return _AppDependencies(
     authRepository: authRepository,
     businessRepository: businessRepository,
@@ -167,6 +183,7 @@ _AppDependencies _buildDependencies(SupabaseClient supabase) {
     favoritesRepository: favoritesRepository,
     settingsRepository: settingsRepository,
     plansRepository: plansRepository,
+    notificationsRepository: notificationsRepository,
   );
 }
 
@@ -185,6 +202,7 @@ class _AppDependencies {
     required this.favoritesRepository,
     required this.settingsRepository,
     required this.plansRepository,
+    required this.notificationsRepository,
   });
 
   final AuthRepository authRepository;
@@ -200,6 +218,7 @@ class _AppDependencies {
   final FavoritesRepository favoritesRepository;
   final SettingsRepository settingsRepository;
   final PlansRepository plansRepository;
+  final NotificationsRepository notificationsRepository;
 }
 
 class _AppRoot extends StatelessWidget {
@@ -256,6 +275,9 @@ class _AppRoot extends StatelessWidget {
         RepositoryProvider<PlansRepository>.value(
           value: dependencies.plansRepository,
         ),
+        RepositoryProvider<NotificationsRepository>.value(
+          value: dependencies.notificationsRepository,
+        ),
       ],
       // Bypass temporal del Login para probar la nueva pestaña directamente
       // child: App(authRepository: dependencies.authRepository),
@@ -307,6 +329,26 @@ class _AppRoot extends StatelessWidget {
               ),
             )..load(),
           ),
+          // Global: notifications bell badge stays in sync across screens.
+          BlocProvider<NotificationsCubit>(
+            create: (_) => NotificationsCubit(
+              watchNotifications: WatchNotificationsUseCase(
+                dependencies.notificationsRepository,
+              ),
+              refreshNotifications: RefreshNotificationsUseCase(
+                dependencies.notificationsRepository,
+              ),
+              markNotificationRead: MarkNotificationReadUseCase(
+                dependencies.notificationsRepository,
+              ),
+              markAllNotificationsRead: MarkAllNotificationsReadUseCase(
+                dependencies.notificationsRepository,
+              ),
+              deleteNotification: DeleteNotificationUseCase(
+                dependencies.notificationsRepository,
+              ),
+            )..initialize(),
+          ),
         ],
         child: MultiBlocListener(
           listeners: [
@@ -317,6 +359,7 @@ class _AppRoot extends StatelessWidget {
               listener: (context, _) {
                 context.read<FavoritesCubit>().refresh();
                 context.read<AppearanceCubit>().load();
+                context.read<NotificationsCubit>().refresh();
               },
             ),
             BlocListener<AuthBloc, AuthState>(
@@ -354,6 +397,7 @@ class _AppRoot extends StatelessWidget {
                 SignupPage.routeName: (_) => const SignupPage(),
                 ForgotPasswordPage.routeName: (_) => const ForgotPasswordPage(),
                 NewPasswordPage.routeName: (_) => const NewPasswordPage(),
+                NotificationsPage.routeName: (_) => const NotificationsPage(),
                 BoostBusinessPage.routeName: (context) {
                   final args = ModalRoute.of(context)?.settings.arguments;
                   return BoostBusinessPage(

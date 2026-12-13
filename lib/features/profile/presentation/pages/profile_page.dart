@@ -8,6 +8,8 @@ import '../../../auth/presentation/pages/login_page.dart';
 import '../../../business/domain/repositories/business_repository.dart';
 import '../../../business/presentation/pages/business_profile_page.dart';
 import '../../../business_register/presentation/pages/business_register_wizard_page.dart';
+import '../../../plans/domain/repositories/plans_repository.dart';
+import '../../../plans/domain/usecases/get_active_subscription_use_case.dart';
 import '../../../plans/presentation/pages/boost_business_page.dart';
 import '../../../settings/presentation/pages/edit_profile_page.dart';
 import '../../../settings/presentation/pages/settings_page.dart';
@@ -27,8 +29,12 @@ class ProfilePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (_) =>
-          ProfileCubit(repository: context.read<ProfileRepository>())..load(),
+      create: (_) => ProfileCubit(
+        repository: context.read<ProfileRepository>(),
+        getActiveSubscription: GetActiveSubscriptionUseCase(
+          context.read<PlansRepository>(),
+        ),
+      )..load(),
       child: const _ProfileView(),
     );
   }
@@ -190,14 +196,14 @@ class _ProfileViewState extends State<_ProfileView> {
 
   Future<void> _openBoost(BuildContext context) async {
     final cubit = context.read<ProfileCubit>();
-    final boosted = await Navigator.of(context).push<bool>(
+    await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
         settings: const RouteSettings(name: BoostBusinessPage.routeName),
         builder: (_) => const BoostBusinessPage(),
       ),
     );
-    if (boosted == true) {
-      cubit.load();
+    if (context.mounted) {
+      await cubit.load();
     }
   }
 
@@ -267,6 +273,7 @@ class _ProfileViewState extends State<_ProfileView> {
                   ] else ...[
                     _BusinessTabView(
                       overview: overview,
+                      hasActivePlan: state.hasActivePlan,
                       onEdit: (business) => _openManagement(context, business),
                       onView: (business) =>
                           _openBusinessProfile(context, business),
@@ -314,6 +321,7 @@ class _TopBar extends StatelessWidget {
 class _BusinessTabView extends StatelessWidget {
   const _BusinessTabView({
     required this.overview,
+    required this.hasActivePlan,
     required this.onEdit,
     required this.onView,
     required this.onBoost,
@@ -322,6 +330,7 @@ class _BusinessTabView extends StatelessWidget {
   });
 
   final ProfileOverview overview;
+  final bool hasActivePlan;
   final ValueChanged<ProfileBusiness> onEdit;
   final ValueChanged<ProfileBusiness> onView;
   final VoidCallback onBoost;
@@ -335,7 +344,7 @@ class _BusinessTabView extends StatelessWidget {
         children: [
           RegisterBusinessPromo(onRegister: onCreate),
           const SizedBox(height: 16),
-          BoostPromo(onActivate: onBoost),
+          BoostPromo(onActivate: onBoost, hasActivePlan: hasActivePlan),
         ],
       );
     }
@@ -351,7 +360,7 @@ class _BusinessTabView extends StatelessWidget {
           ),
           const SizedBox(height: 14),
         ],
-        BoostPromo(onActivate: onBoost),
+        BoostPromo(onActivate: onBoost, hasActivePlan: hasActivePlan),
         const SizedBox(height: 18),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,

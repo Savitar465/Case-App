@@ -13,6 +13,7 @@ class PlansState extends Equatable {
     // Flujo de pago
     this.isCreatingSubscription = false,
     this.pendingSubscription,
+    this.activeSubscription,
     this.isConfirmingPayment = false,
     this.subscriptionSuccess = false,
     this.successMessage,
@@ -30,10 +31,44 @@ class PlansState extends Equatable {
   // Flujo de pago
   final bool isCreatingSubscription;
   final ProSubscription? pendingSubscription;
+  final ProSubscription? activeSubscription;
   final bool isConfirmingPayment;
   final bool subscriptionSuccess;
   final String? successMessage;
   final String? error;
+
+  /// The user's currently active paid plan (null if on the free plan).
+  Plan? get currentPaidPlan {
+    final sub = activeSubscription;
+    if (sub == null || !sub.isActive) return null;
+    for (final plan in plans) {
+      if (plan.id == sub.planId) return plan;
+    }
+    return null;
+  }
+
+  /// Whether [plan] is the user's current plan.
+  bool isCurrentPlan(Plan plan) {
+    final activePaid = currentPaidPlan;
+    if (activePaid != null) return plan.id == activePaid.id;
+    final sub = activeSubscription;
+    if (sub != null && sub.isActive) return plan.id == sub.planId;
+    return plan.price <= 0;
+  }
+
+  /// Whether [plan] is strictly an upgrade over the user's current plan.
+  bool canUpgradeTo(Plan plan) {
+    if (isCurrentPlan(plan) || plan.price <= 0) return false;
+    final activePaid = currentPaidPlan;
+    if (activePaid != null) {
+      return plan.price > activePaid.price;
+    }
+    final sub = activeSubscription;
+    if (sub != null && sub.isActive) {
+      return plan.price > sub.priceBought;
+    }
+    return true;
+  }
 
   /// Precio calculado según el plan y la duración seleccionados.
   double get effectivePrice {
@@ -65,6 +100,7 @@ class PlansState extends Equatable {
     bool? isCreatingSubscription,
     ProSubscription? pendingSubscription,
     bool clearPendingSubscription = false,
+    ProSubscription? activeSubscription,
     bool? isConfirmingPayment,
     bool? subscriptionSuccess,
     String? successMessage,
@@ -89,6 +125,7 @@ class PlansState extends Equatable {
       pendingSubscription: clearPendingSubscription
           ? null
           : pendingSubscription ?? this.pendingSubscription,
+      activeSubscription: activeSubscription ?? this.activeSubscription,
       isConfirmingPayment: isConfirmingPayment ?? this.isConfirmingPayment,
       subscriptionSuccess: clearSuccess
           ? false
@@ -112,6 +149,7 @@ class PlansState extends Equatable {
     selectedPaymentMethod,
     isCreatingSubscription,
     pendingSubscription,
+    activeSubscription,
     isConfirmingPayment,
     subscriptionSuccess,
     successMessage,

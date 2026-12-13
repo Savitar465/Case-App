@@ -493,11 +493,16 @@ class RegisterBusinessPromo extends StatelessWidget {
   }
 }
 
-/// Soft "Haz crecer tu negocio" banner linking to the paid plans.
+/// "Impulsar negocio" promo with an "Activar" or "Mejorar plan" button.
 class BoostPromo extends StatelessWidget {
-  const BoostPromo({super.key, required this.onActivate});
+  const BoostPromo({
+    super.key,
+    required this.onActivate,
+    this.hasActivePlan = false,
+  });
 
   final VoidCallback onActivate;
+  final bool hasActivePlan;
 
   @override
   Widget build(BuildContext context) {
@@ -551,9 +556,9 @@ class BoostPromo extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
               ),
             ),
-            child: const Text(
-              'Descubrir planes',
-              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+            child: Text(
+              hasActivePlan ? 'Mejorar plan' : 'Activar',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
             ),
           ),
         ],

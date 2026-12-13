@@ -1,6 +1,9 @@
 import 'package:bloc/bloc.dart';
 import 'package:equatable/equatable.dart';
 
+import '../../../plans/domain/entities/item_creation_permission.dart';
+import '../../../plans/domain/entities/plans_failure.dart';
+import '../../../plans/domain/usecases/check_item_creation_permission_use_case.dart';
 import '../../domain/entities/business_registration_failure.dart';
 import '../../domain/entities/catalog_item.dart';
 import '../../domain/entities/catalog_item_draft.dart';
@@ -26,6 +29,7 @@ class CatalogCubit extends Cubit<CatalogState> {
   CatalogCubit({
     required CatalogRepository repository,
     required String businessId,
+    CheckItemCreationPermissionUseCase? checkItemPermission,
   }) : _getItems = GetCatalogItemsUseCase(repository),
        _getOffers = GetCatalogOffersUseCase(repository),
        _addItem = AddCatalogItemUseCase(repository),
@@ -36,6 +40,7 @@ class CatalogCubit extends Cubit<CatalogState> {
        _savePromotion = SavePromotionUseCase(repository),
        _setOfferActive = SetOfferActiveUseCase(repository),
        _deleteOffer = DeleteOfferUseCase(repository),
+       _checkItemPermission = checkItemPermission,
        super(CatalogState(businessId: businessId));
 
   final GetCatalogItemsUseCase _getItems;
@@ -48,6 +53,7 @@ class CatalogCubit extends Cubit<CatalogState> {
   final SavePromotionUseCase _savePromotion;
   final SetOfferActiveUseCase _setOfferActive;
   final DeleteOfferUseCase _deleteOffer;
+  final CheckItemCreationPermissionUseCase? _checkItemPermission;
 
   Future<void> load() async {
     emit(state.copyWith(isLoading: true, clearError: true));
@@ -72,6 +78,27 @@ class CatalogCubit extends Cubit<CatalogState> {
           error: _messageOf(error),
         ),
       );
+    }
+  }
+
+  Future<ItemCreationPermission?> checkCanCreateItem() async {
+    final check = _checkItemPermission;
+    if (check == null || state.isCheckingPermission) return null;
+    emit(state.copyWith(isCheckingPermission: true, clearError: true));
+    try {
+      final permission = await check();
+      if (isClosed) return null;
+      emit(state.copyWith(isCheckingPermission: false));
+      return permission;
+    } catch (error) {
+      if (isClosed) return null;
+      emit(
+        state.copyWith(
+          isCheckingPermission: false,
+          error: error is PlansFailure ? error.message : _messageOf(error),
+        ),
+      );
+      return null;
     }
   }
 

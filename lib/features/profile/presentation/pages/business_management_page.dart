@@ -10,6 +10,8 @@ import '../../../business_register/domain/usecases/delete_business_use_case.dart
 import '../../../business_register/presentation/pages/catalog_list_page.dart';
 import '../../../business_register/presentation/pages/edit_business_page.dart';
 import '../../../business_register/presentation/pages/manage_offers_page.dart';
+import '../../../plans/domain/repositories/plans_repository.dart';
+import '../../../plans/domain/usecases/get_active_subscription_use_case.dart';
 import '../../domain/entities/profile_business.dart';
 import '../../domain/repositories/profile_repository.dart';
 import '../widgets/profile_widgets.dart';
@@ -35,6 +37,27 @@ class _BusinessManagementPageState extends State<BusinessManagementPage> {
   late ProfileBusiness _business = widget.business;
   bool _changed = false;
   bool _deleting = false;
+  bool _hasActivePlan = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadPlanStatus();
+  }
+
+  Future<void> _loadPlanStatus() async {
+    try {
+      final subscription = await GetActiveSubscriptionUseCase(
+        context.read<PlansRepository>(),
+      )();
+      if (!mounted) return;
+      setState(() {
+        _hasActivePlan = subscription != null && subscription.isActive;
+      });
+    } catch (_) {
+      // Non-blocking: default button label remains 'Activar'.
+    }
+  }
 
   /// Opens a catalog screen; on return the stats (active offers) and cover
   /// may have changed, so the header is refreshed.
@@ -191,9 +214,16 @@ class _BusinessManagementPageState extends State<BusinessManagementPage> {
             ),
             const SizedBox(height: 18),
             BoostPromo(
-              onActivate: () => Navigator.of(
-                context,
-              ).pushNamed('/boost-business', arguments: business.id),
+              hasActivePlan: _hasActivePlan,
+              onActivate: () async {
+                await Navigator.of(
+                  context,
+                ).pushNamed('/boost-business', arguments: business.id);
+                if (mounted) {
+                  _changed = true;
+                  await _loadPlanStatus();
+                }
+              },
             ),
             const SizedBox(height: 24),
             const _SectionTitle('Gestiona tu contenido'),
