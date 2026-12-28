@@ -23,11 +23,13 @@ class NotificationsCubit extends Cubit<NotificationsState> {
     required MarkNotificationReadUseCase markNotificationRead,
     required MarkAllNotificationsReadUseCase markAllNotificationsRead,
     required DeleteNotificationUseCase deleteNotification,
+    void Function(AppNotification)? onNewNotification,
   }) : _watchNotifications = watchNotifications,
        _refreshNotifications = refreshNotifications,
        _markNotificationRead = markNotificationRead,
        _markAllNotificationsRead = markAllNotificationsRead,
        _deleteNotification = deleteNotification,
+       _onNewNotification = onNewNotification,
        super(const NotificationsState());
 
   final WatchNotificationsUseCase _watchNotifications;
@@ -35,15 +37,25 @@ class NotificationsCubit extends Cubit<NotificationsState> {
   final MarkNotificationReadUseCase _markNotificationRead;
   final MarkAllNotificationsReadUseCase _markAllNotificationsRead;
   final DeleteNotificationUseCase _deleteNotification;
+  final void Function(AppNotification)? _onNewNotification;
   StreamSubscription<List<AppNotification>>? _subscription;
 
   void initialize() {
     _subscription?.cancel();
     _subscription = _watchNotifications().listen(
       (notifications) {
-        if (!isClosed) {
-          emit(state.copyWith(notifications: notifications));
+        if (isClosed) return;
+        // Only fire OS banners for realtime arrivals after initial load, not
+        // during refresh() / replaceAll() batches.
+        if (state.hasLoaded && !state.isLoading && _onNewNotification != null) {
+          final existingIds = state.notifications.map((n) => n.id).toSet();
+          for (final item in notifications) {
+            if (!item.isRead && !existingIds.contains(item.id)) {
+              _onNewNotification(item);
+            }
+          }
         }
+        emit(state.copyWith(notifications: notifications));
       },
       onError: (Object error) {
         if (!isClosed) emit(state.copyWith(error: error.toString()));

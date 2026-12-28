@@ -55,6 +55,7 @@ import 'features/notifications/domain/usecases/refresh_notifications_use_case.da
 import 'features/notifications/domain/usecases/watch_notifications_use_case.dart';
 import 'features/notifications/presentation/bloc/notifications_cubit.dart';
 import 'features/notifications/presentation/pages/notifications_page.dart';
+import 'features/notifications/presentation/services/local_notification_service.dart';
 import 'features/offers/data/datasources/remote/offer_remote_data_source.dart';
 import 'features/offers/data/repositories/offer_repository_impl.dart';
 import 'features/offers/domain/repositories/offer_repository.dart';
@@ -82,6 +83,9 @@ Future<void> main() async {
 
   final supabase = await _initializeSupabase();
   final dependencies = _buildDependencies(supabase);
+  await dependencies.localNotificationService.initialize(
+    onTap: () => _AppRoot.openNotifications(),
+  );
 
   runApp(_AppRoot(dependencies: dependencies));
 }
@@ -169,6 +173,8 @@ _AppDependencies _buildDependencies(SupabaseClient supabase) {
     localDataSource: NotificationsLocalDataSource(),
   );
 
+  final localNotificationService = LocalNotificationService();
+
   return _AppDependencies(
     authRepository: authRepository,
     businessRepository: businessRepository,
@@ -184,6 +190,7 @@ _AppDependencies _buildDependencies(SupabaseClient supabase) {
     settingsRepository: settingsRepository,
     plansRepository: plansRepository,
     notificationsRepository: notificationsRepository,
+    localNotificationService: localNotificationService,
   );
 }
 
@@ -203,6 +210,7 @@ class _AppDependencies {
     required this.settingsRepository,
     required this.plansRepository,
     required this.notificationsRepository,
+    required this.localNotificationService,
   });
 
   final AuthRepository authRepository;
@@ -219,6 +227,7 @@ class _AppDependencies {
   final SettingsRepository settingsRepository;
   final PlansRepository plansRepository;
   final NotificationsRepository notificationsRepository;
+  final LocalNotificationService localNotificationService;
 }
 
 class _AppRoot extends StatelessWidget {
@@ -231,6 +240,10 @@ class _AppRoot extends StatelessWidget {
 
   /// Lets the password-reset deep link open "Nueva contraseña" on any route.
   static final _navigatorKey = GlobalKey<NavigatorState>();
+
+  static void openNotifications() {
+    _navigatorKey.currentState?.pushNamed(NotificationsPage.routeName);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -347,6 +360,7 @@ class _AppRoot extends StatelessWidget {
               deleteNotification: DeleteNotificationUseCase(
                 dependencies.notificationsRepository,
               ),
+              onNewNotification: dependencies.localNotificationService.show,
             )..initialize(),
           ),
         ],

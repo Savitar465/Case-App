@@ -45,13 +45,13 @@ class AppNotification extends Equatable {
 
   @override
   List<Object?> get props => [
-        id,
-        type,
-        title,
-        body,
-        isRead,
-        createdAt,
-        businessId,
-        offerId,
-      ];
+    id,
+    type,
+    title,
+    body,
+    isRead,
+    createdAt,
+    businessId,
+    offerId,
+  ];
 }

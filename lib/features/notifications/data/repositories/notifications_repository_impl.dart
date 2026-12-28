@@ -11,8 +11,8 @@ class NotificationsRepositoryImpl implements NotificationsRepository {
   NotificationsRepositoryImpl({
     required NotificationsRemoteDataSource remoteDataSource,
     required NotificationsLocalDataSource localDataSource,
-  })  : _remote = remoteDataSource,
-        _local = localDataSource;
+  }) : _remote = remoteDataSource,
+       _local = localDataSource;
 
   final NotificationsRemoteDataSource _remote;
   final NotificationsLocalDataSource _local;

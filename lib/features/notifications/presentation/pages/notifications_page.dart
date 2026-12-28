@@ -91,10 +91,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
               onRefresh: () => context.read<NotificationsCubit>().refresh(),
               child: ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                children: const [
-                  SizedBox(height: 120),
-                  _EmptyNotifications(),
-                ],
+                children: const [SizedBox(height: 120), _EmptyNotifications()],
               ),
             );
           }
