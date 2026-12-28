@@ -3,6 +3,9 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_palette.dart';
+import '../../../plans/domain/entities/item_creation_permission.dart';
+import '../../../plans/domain/repositories/plans_repository.dart';
+import '../../../plans/domain/usecases/check_item_creation_permission_use_case.dart';
 import '../../domain/entities/catalog_item.dart';
 import '../../domain/entities/catalog_item_draft.dart';
 import '../../domain/repositories/catalog_repository.dart';
@@ -35,6 +38,9 @@ class CatalogListPage extends StatelessWidget {
       create: (_) => CatalogCubit(
         repository: context.read<CatalogRepository>(),
         businessId: businessId,
+        checkItemPermission: CheckItemCreationPermissionUseCase(
+          context.read<PlansRepository>(),
+        ),
       )..load(),
       child: _CatalogListView(kind: kind, openAddOnStart: openAddOnStart),
     );
@@ -67,10 +73,48 @@ class _CatalogListViewState extends State<_CatalogListView> {
 
   Future<void> _add() async {
     final cubit = context.read<CatalogCubit>();
+    final permission = await cubit.checkCanCreateItem();
+    if (!mounted || permission == null) return;
+    if (!permission.canCreate) {
+      await _showPlanLimitDialog(permission);
+      return;
+    }
     final draft = await Navigator.of(context).push<CatalogItemDraft>(
       MaterialPageRoute(builder: (_) => CatalogItemFormPage(kind: _kind)),
     );
     if (draft != null) await cubit.addItem(draft);
+  }
+
+  Future<void> _showPlanLimitDialog(ItemCreationPermission permission) async {
+    final goToPlans = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Límite de tu plan alcanzado'),
+        content: Text(
+          'Tu plan ${permission.planName} solo permite hasta '
+          '${permission.maxAllowed} productos o servicios (ya tienes '
+          '${permission.currentCount}).\n\n'
+          'Contrata un plan superior para seguir agregando más.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cerrar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(backgroundColor: AppColors.purple),
+            child: const Text('Contratar plan'),
+          ),
+        ],
+      ),
+    );
+    if (goToPlans == true && mounted) {
+      await Navigator.of(context).pushNamed(
+        '/boost-business',
+        arguments: context.read<CatalogCubit>().state.businessId,
+      );
+    }
   }
 
   Future<void> _edit(CatalogItem item) async {
@@ -109,12 +153,24 @@ class _CatalogListViewState extends State<_CatalogListView> {
           style: const TextStyle(fontWeight: FontWeight.w700),
         ),
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _add,
-        backgroundColor: AppColors.purple,
-        foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
-        label: Text('Agregar ${_kind.singular}'),
+      floatingActionButton: BlocSelector<CatalogCubit, CatalogState, bool>(
+        selector: (state) => state.isCheckingPermission,
+        builder: (context, isChecking) => FloatingActionButton.extended(
+          onPressed: isChecking ? null : _add,
+          backgroundColor: AppColors.purple,
+          foregroundColor: Colors.white,
+          icon: isChecking
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    color: Colors.white,
+                  ),
+                )
+              : const Icon(Icons.add),
+          label: Text('Agregar ${_kind.singular}'),
+        ),
       ),
       body: BlocConsumer<CatalogCubit, CatalogState>(
         listenWhen: catalogFeedbackChanged,

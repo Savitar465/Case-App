@@ -1,3 +1,4 @@
+import '../entities/item_creation_permission.dart';
 import '../entities/plan.dart';
 import '../entities/plan_business.dart';
 import '../entities/pro_subscription.dart';
@@ -26,4 +27,8 @@ abstract class PlansRepository {
 
   /// Suscripción activa actual del usuario (si existe).
   Future<ProSubscription?> getActiveSubscription();
+
+  /// Verifica si el usuario actual puede crear otro producto o servicio según
+  /// el límite de su plan activo.
+  Future<ItemCreationPermission> checkItemCreationPermission();
 }

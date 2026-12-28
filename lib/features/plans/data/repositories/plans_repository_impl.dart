@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:io';
 
+import '../../domain/entities/item_creation_permission.dart';
 import '../../domain/entities/plan.dart';
 import '../../domain/entities/plan_business.dart';
 import '../../domain/entities/plans_failure.dart';
@@ -89,6 +90,20 @@ class PlansRepositoryImpl implements PlansRepository {
     } catch (error) {
       developer.log(
         'Plans: getActiveSubscription failed',
+        name: 'plans.data',
+        error: error,
+      );
+      throw _mapInfraError(error);
+    }
+  }
+
+  @override
+  Future<ItemCreationPermission> checkItemCreationPermission() async {
+    try {
+      return await _remote.checkItemCreationPermission();
+    } catch (error) {
+      developer.log(
+        'Plans: checkItemCreationPermission failed',
         name: 'plans.data',
         error: error,
       );

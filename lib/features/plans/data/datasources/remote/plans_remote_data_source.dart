@@ -4,6 +4,8 @@ import 'package:uuid/uuid.dart';
 import '../../models/plan_business_model.dart';
 import '../../models/plan_model.dart';
 import '../../models/pro_subscription_model.dart';
+import '../../../domain/entities/item_creation_permission.dart';
+import '../../../domain/entities/plan.dart';
 import '../../../domain/entities/pro_subscription.dart';
 
 class PlansRemoteDataSource {
@@ -14,6 +16,7 @@ class PlansRemoteDataSource {
   static const String _plansTable = 'plans';
   static const String _businessesTable = 'businesses';
   static const String _subscriptionsTable = 'pro_subscriptions';
+  static const String _itemsTable = 'items';
   static const String _imagesBucket = 'vikus';
   static const Uuid _uuid = Uuid();
 
@@ -184,6 +187,88 @@ class PlansRemoteDataSource {
       if (rows.isEmpty) return null;
       return ProSubscriptionModel.fromRemote(
         rows.first as Map<String, dynamic>,
+      );
+    } on PostgrestException catch (error) {
+      throw PlansRemoteException(error.message);
+    }
+  }
+
+  /// Verifica si el usuario actual puede crear otro producto o servicio según
+  /// su suscripción activa (o plan Básico si no tiene una).
+  Future<ItemCreationPermission> checkItemCreationPermission() async {
+    final user = _client.auth.currentUser;
+    if (user == null) {
+      throw const PlansRemoteException('Debes iniciar sesión para continuar');
+    }
+
+    try {
+      final activeSub = await fetchActiveSubscription();
+      Plan activePlan;
+      if (activeSub != null) {
+        final planRow = await _client
+            .from(_plansTable)
+            .select()
+            .eq('id', activeSub.planId)
+            .maybeSingle();
+        if (planRow != null) {
+          activePlan = PlanModel.fromRemote(planRow);
+        } else {
+          final isPremium = activeSub.planId.toLowerCase().contains('premium');
+          activePlan = Plan(
+            id: activeSub.planId,
+            name: isPremium ? 'Vikus Premium' : 'Vikus Pro',
+            price: activeSub.priceBought,
+          );
+        }
+      } else {
+        final freePlanRow = await _client
+            .from(_plansTable)
+            .select()
+            .eq('is_active', true)
+            .lte('price', 0)
+            .order('price', ascending: true)
+            .limit(1)
+            .maybeSingle();
+        activePlan = freePlanRow != null
+            ? PlanModel.fromRemote(freePlanRow)
+            : const Plan(
+                id: 'default-basico',
+                name: 'Básico',
+                price: 0,
+                maxItems: Plan.defaultFreeMaxItems,
+              );
+      }
+
+      final businessRows =
+          await _client
+                  .from(_businessesTable)
+                  .select('id')
+                  .eq('owner_id', user.id)
+                  .neq('status', 'deleted')
+              as List<dynamic>;
+      final businessIds = businessRows
+          .whereType<Map<String, dynamic>>()
+          .map((row) => row['id'] as String?)
+          .whereType<String>()
+          .toList();
+
+      var currentCount = 0;
+      if (businessIds.isNotEmpty) {
+        final itemRows =
+            await _client
+                    .from(_itemsTable)
+                    .select('id')
+                    .inFilter('business_id', businessIds)
+                as List<dynamic>;
+        currentCount = itemRows.length;
+      }
+
+      final maxAllowed = activePlan.effectiveMaxItems;
+      return ItemCreationPermission(
+        canCreate: currentCount < maxAllowed,
+        currentCount: currentCount,
+        maxAllowed: maxAllowed,
+        planName: activePlan.name,
       );
     } on PostgrestException catch (error) {
       throw PlansRemoteException(error.message);

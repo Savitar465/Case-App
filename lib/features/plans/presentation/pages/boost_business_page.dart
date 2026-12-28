@@ -75,8 +75,8 @@ class _BoostBusinessViewState extends State<_BoostBusinessView> {
     );
   }
 
-  void _onSelectPlan(BuildContext context, Plan plan) {
-    if (plan.price <= 0) return;
+  void _onSelectPlan(BuildContext context, PlansState state, Plan plan) {
+    if (!state.canUpgradeTo(plan)) return;
 
     final cubit = context.read<PlansCubit>();
     cubit.selectPlan(plan);
@@ -111,12 +111,16 @@ class _BoostBusinessViewState extends State<_BoostBusinessView> {
             );
           context.read<PlansCubit>().clearError();
         }
-        // Centrar en el plan Pro cuando cargan los planes
+        // Centrar en el siguiente plan disponible para mejorar (o en Pro/actual).
         if (state.plans.isNotEmpty) {
+          final upgradeIdx = state.plans.indexWhere(state.canUpgradeTo);
+          final currentIdx = state.plans.indexWhere(state.isCurrentPlan);
           final proIdx = state.plans.indexWhere(
             (p) => p.name.toLowerCase().contains('pro'),
           );
-          final target = proIdx >= 0 ? proIdx : 0;
+          final target = upgradeIdx >= 0
+              ? upgradeIdx
+              : (currentIdx >= 0 ? currentIdx : (proIdx >= 0 ? proIdx : 0));
           if (_currentPage != target && _pageController.hasClients) {
             setState(() => _currentPage = target);
             _pageController.jumpToPage(target);
@@ -216,7 +220,13 @@ class _BoostBusinessViewState extends State<_BoostBusinessView> {
                                 child: _PlanCarouselCard(
                                   plan: plan,
                                   isFocused: isFocused,
-                                  onSelect: () => _onSelectPlan(context, plan),
+                                  isCurrentPlan: state.isCurrentPlan(plan),
+                                  canUpgrade: state.canUpgradeTo(plan),
+                                  hasActiveSubscription:
+                                      state.activeSubscription?.isActive ??
+                                      false,
+                                  onSelect: () =>
+                                      _onSelectPlan(context, state, plan),
                                 ),
                               );
                             },
@@ -288,56 +298,61 @@ class _PlanCarouselCard extends StatelessWidget {
   const _PlanCarouselCard({
     required this.plan,
     required this.isFocused,
+    required this.isCurrentPlan,
+    required this.canUpgrade,
+    required this.hasActiveSubscription,
     required this.onSelect,
   });
 
   final Plan plan;
   final bool isFocused;
+  final bool isCurrentPlan;
+  final bool canUpgrade;
+  final bool hasActiveSubscription;
   final VoidCallback onSelect;
 
   _PlanVisualSpec _specFor(Plan plan) {
     final lower = plan.name.toLowerCase();
+    final maxItems = plan.effectiveMaxItems;
     if (lower.contains('premium')) {
-      return const _PlanVisualSpec(
+      return _PlanVisualSpec(
         icon: Icons.workspace_premium_rounded,
-        iconColor: Color(0xFFFFB400),
-        iconBg: Color(0xFFFFF4D6),
+        iconColor: const Color(0xFFFFB400),
+        iconBg: const Color(0xFFFFF4D6),
         isPopular: false,
         isFree: false,
         features: [
-          'Hasta 4 negocios',
-          '40 productos o servicios por negocio',
+          'Hasta $maxItems productos o servicios',
           'Perfil destacado',
           'Ofertas destacadas',
+          'Mayor visibilidad en resultados',
           'Soporte prioritario',
         ],
       );
     }
     if (lower.contains('pro')) {
-      return const _PlanVisualSpec(
+      return _PlanVisualSpec(
         icon: Icons.rocket_launch_rounded,
-        iconColor: Color(0xFF7B2CBF),
-        iconBg: Color(0xFFF3E8FF),
+        iconColor: const Color(0xFF7B2CBF),
+        iconBg: const Color(0xFFF3E8FF),
         isPopular: true,
         isFree: false,
         features: [
-          'Hasta 2 negocios',
-          '30 productos o servicios por negocio',
+          'Hasta $maxItems productos o servicios',
           'Perfil destacado',
           'Ofertas destacadas',
           'Mayor visibilidad en resultados',
         ],
       );
     }
-    return const _PlanVisualSpec(
+    return _PlanVisualSpec(
       icon: Icons.storefront_rounded,
-      iconColor: Color(0xFF7B2CBF),
-      iconBg: Color(0xFFF3E8FF),
+      iconColor: const Color(0xFF7B2CBF),
+      iconBg: const Color(0xFFF3E8FF),
       isPopular: false,
       isFree: true,
       features: [
-        '1 negocio',
-        'Hasta 10 productos o servicios',
+        'Hasta $maxItems productos o servicios',
         'Perfil del negocio',
         'Ofertas',
         'Ubicación en el mapa',
@@ -469,7 +484,7 @@ class _PlanCarouselCard extends StatelessWidget {
               SizedBox(
                 width: double.infinity,
                 height: 44,
-                child: spec.isPopular
+                child: canUpgrade && spec.isPopular
                     ? ElevatedButton(
                         onPressed: onSelect,
                         style: ElevatedButton.styleFrom(
@@ -480,34 +495,42 @@ class _PlanCarouselCard extends StatelessWidget {
                             borderRadius: BorderRadius.circular(22),
                           ),
                         ),
-                        child: const Text(
-                          'Seleccionar plan',
-                          style: TextStyle(
+                        child: Text(
+                          hasActiveSubscription
+                              ? 'Mejorar plan'
+                              : 'Seleccionar plan',
+                          style: const TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
                       )
                     : OutlinedButton(
-                        onPressed: spec.isFree ? null : onSelect,
+                        onPressed: canUpgrade ? onSelect : null,
                         style: OutlinedButton.styleFrom(
                           foregroundColor: const Color(0xFF7B2CBF),
                           disabledForegroundColor: const Color(
                             0xFF7B2CBF,
                           ).withValues(alpha: 0.7),
                           side: BorderSide(
-                            color: spec.isFree
-                                ? const Color(
+                            color: canUpgrade
+                                ? const Color(0xFF7B2CBF)
+                                : const Color(
                                     0xFF7B2CBF,
-                                  ).withValues(alpha: 0.45)
-                                : const Color(0xFF7B2CBF),
+                                  ).withValues(alpha: 0.45),
                           ),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(22),
                           ),
                         ),
                         child: Text(
-                          spec.isFree ? 'Tu plan actual' : 'Seleccionar plan',
+                          isCurrentPlan
+                              ? 'Tu plan actual'
+                              : (canUpgrade
+                                    ? (hasActiveSubscription
+                                          ? 'Mejorar plan'
+                                          : 'Seleccionar plan')
+                                    : 'No disponible'),
                           style: const TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w700,
