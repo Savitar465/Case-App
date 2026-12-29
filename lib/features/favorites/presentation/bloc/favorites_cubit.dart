@@ -30,6 +30,10 @@ class FavoritesCubit extends Cubit<FavoritesState> {
   final ToggleFavoriteUseCase _toggleFavorite;
   StreamSubscription<List<FavoriteEntry>>? _subscription;
 
+  /// Toggles still being saved. A second tap would read the stale cache and
+  /// insert the same favorite twice.
+  final Set<String> _saving = {};
+
   void initialize() {
     _subscription?.cancel();
     _subscription = _watchFavorites().listen(
@@ -75,6 +79,7 @@ class FavoritesCubit extends Cubit<FavoritesState> {
   /// Flips the heart immediately and rolls back if Supabase rejects it.
   Future<void> toggle(FavoriteKind kind, String targetId) async {
     final key = FavoritesState.keyFor(kind, targetId);
+    if (!_saving.add(key)) return;
     final wasFavorite = state.keys.contains(key);
     emit(
       state.copyWith(
@@ -90,6 +95,8 @@ class FavoritesCubit extends Cubit<FavoritesState> {
       if (!isClosed) _rollback(key, wasFavorite, e.message);
     } catch (e) {
       if (!isClosed) _rollback(key, wasFavorite, e.toString());
+    } finally {
+      _saving.remove(key);
     }
   }
 

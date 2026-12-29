@@ -1,4 +1,4 @@
-import '../entities/offer.dart';
+import '../entities/offer_detail.dart';
 import '../repositories/offer_repository.dart';
 
 class WatchOffersUseCase {
@@ -6,6 +6,6 @@ class WatchOffersUseCase {
 
   final OfferRepository _repository;
 
-  Stream<List<Offer>> call({required String businessId}) =>
+  Stream<List<OfferDetail>> call({required String businessId}) =>
       _repository.watchOffers(businessId);
 }

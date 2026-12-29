@@ -317,10 +317,7 @@ class _RatingRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final rating = business.rating;
     if (business.reviewCount == 0) {
-      return Text(
-        'Sin opiniones aún',
-        style: TextStyle(fontSize: 12, color: context.palette.textTertiary),
-      );
+      return const SizedBox.shrink();
     }
     return Row(
       children: [

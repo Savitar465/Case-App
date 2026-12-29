@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_palette.dart';
 import '../../../../core/utils/contact_launcher.dart';
 import '../../../../core/widgets/full_screen_image_viewer.dart';
+import '../../../favorites/domain/entities/favorite_kind.dart';
+import '../../../favorites/presentation/bloc/favorites_cubit.dart';
 import '../../../items/domain/entities/item.dart';
-import '../../../items/domain/entities/item_type.dart';
 import '../../../items/domain/repositories/item_repository.dart';
 import '../../../items/presentation/bloc/item_list_cubit.dart';
 import '../../../items/presentation/pages/item_list_page.dart';
@@ -24,7 +26,6 @@ import '../../domain/entities/business_image.dart';
 import '../../domain/entities/business_schedule.dart';
 import '../../domain/entities/business_status.dart';
 import '../../domain/repositories/business_repository.dart';
-import '../bloc/follow_cubit.dart';
 import '../widgets/submit_review_sheet.dart';
 
 /// Public business profile, styled after `design/perfil.svg` and wired to the
@@ -45,9 +46,7 @@ class _BusinessProfilePageState extends State<BusinessProfilePage> {
   late final ItemListCubit _itemListCubit;
   late final OfferListCubit _offerListCubit;
   late final ReviewListCubit _reviewListCubit;
-  late final FollowCubit _followCubit;
   late Business _business;
-  final Map<String, Item> _selectedItems = {};
 
   @override
   void initState() {
@@ -65,54 +64,18 @@ class _BusinessProfilePageState extends State<BusinessProfilePage> {
       repository: context.read<ReviewRepository>(),
       businessId: widget.business.id,
     )..initialize();
-    _followCubit = FollowCubit(
-      repository: context.read<BusinessRepository>(),
-      businessId: widget.business.id,
-      initialFollowersCount: widget.business.followersCount,
-    )..initialize();
-  }
-
-  void _onSelectItem(Item item) {
-    setState(() {
-      if (_selectedItems.containsKey(item.id)) {
-        _selectedItems.remove(item.id);
-      } else {
-        _selectedItems[item.id] = item;
-      }
-    });
   }
 
   void _openWhatsApp() {
     final whatsapp = _business.whatsapp;
     if (whatsapp == null) return;
-    final message = _buildWhatsAppMessage();
-    ContactLauncher.openWhatsApp(context, whatsapp, message: message);
-  }
-
-  String _buildWhatsAppMessage() {
-    if (_selectedItems.isEmpty) {
-      return 'Hola ${_business.name}, quisiera hacer una consulta sobre sus servicios y productos.';
-    }
-
-    if (_selectedItems.length == 1) {
-      final item = _selectedItems.values.first;
-      final priceStr = formatItemPrice(item.currency, item.price);
-      final kind = item.type == ItemType.service
-          ? 'el servicio'
-          : 'el producto';
-      return 'Hola ${_business.name}, me interesa consultar sobre $kind "${item.name}" ($priceStr). ¿Tienen disponibilidad o más información?';
-    }
-
-    final buffer = StringBuffer();
-    buffer.writeln(
-      'Hola ${_business.name}, me interesa consultar sobre los siguientes productos/servicios:',
+    ContactLauncher.openWhatsApp(
+      context,
+      whatsapp,
+      message:
+          'Hola ${_business.name}, quisiera hacer una consulta sobre sus '
+          'servicios y productos.',
     );
-    for (final item in _selectedItems.values) {
-      final priceStr = formatItemPrice(item.currency, item.price);
-      buffer.writeln('• ${item.name} ($priceStr)');
-    }
-    buffer.writeln('\n¿Tienen disponibilidad o más información?');
-    return buffer.toString().trim();
   }
 
   @override
@@ -120,7 +83,6 @@ class _BusinessProfilePageState extends State<BusinessProfilePage> {
     _itemListCubit.close();
     _offerListCubit.close();
     _reviewListCubit.close();
-    _followCubit.close();
     super.dispose();
   }
 
@@ -145,14 +107,10 @@ class _BusinessProfilePageState extends State<BusinessProfilePage> {
 
   @override
   Widget build(BuildContext context) {
-    final whatsapp = _business.whatsapp;
     return Scaffold(
       backgroundColor: context.palette.page,
-      body: MultiBlocProvider(
-        providers: [
-          BlocProvider<ReviewListCubit>.value(value: _reviewListCubit),
-          BlocProvider<FollowCubit>.value(value: _followCubit),
-        ],
+      body: BlocProvider<ReviewListCubit>.value(
+        value: _reviewListCubit,
         child: Stack(
           children: [
             RefreshIndicator(
@@ -169,27 +127,15 @@ class _BusinessProfilePageState extends State<BusinessProfilePage> {
                         business: _business,
                         itemListCubit: _itemListCubit,
                         offerListCubit: _offerListCubit,
-                        selectedItems: _selectedItems,
-                        onSelectItem: _onSelectItem,
                         onContactWhatsApp: _openWhatsApp,
                       ),
                     ),
-                    SizedBox(height: whatsapp != null ? 76 : 12),
+                    const SizedBox(height: 12),
                   ],
                 ),
               ),
             ),
-            const _TopControls(),
-            if (whatsapp != null)
-              Positioned(
-                left: 16,
-                right: 16,
-                bottom: 16,
-                child: _WhatsappFab(
-                  onPressed: _openWhatsApp,
-                  selectedItems: _selectedItems,
-                ),
-              ),
+            _TopControls(business: _business),
           ],
         ),
       ),
@@ -198,10 +144,38 @@ class _BusinessProfilePageState extends State<BusinessProfilePage> {
 }
 
 class _TopControls extends StatelessWidget {
-  const _TopControls();
+  const _TopControls({required this.business});
+
+  final Business business;
+
+  Future<void> _share(BuildContext context) async {
+    final box = context.findRenderObject() as RenderBox?;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await SharePlus.instance.share(
+        ShareParams(
+          text: businessShareText(business),
+          subject: business.name,
+          // iPads anchor the share popover to this rectangle.
+          sharePositionOrigin: box == null
+              ? null
+              : box.localToGlobal(Offset.zero) & box.size,
+        ),
+      );
+    } catch (error) {
+      debugPrint('Sharing business failed: $error');
+      messenger.showSnackBar(
+        const SnackBar(content: Text('No se pudo compartir el negocio')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final isFavorite = context.select(
+      (FavoritesCubit c) =>
+          c.state.isFavorite(FavoriteKind.business, business.id),
+    );
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
@@ -209,12 +183,28 @@ class _TopControls extends StatelessWidget {
           children: [
             _CircleIconButton(
               icon: Icons.arrow_back,
+              label: 'Volver',
               onTap: () => Navigator.of(context).maybePop(),
             ),
             const Spacer(),
-            const _CircleIconButton(icon: Icons.share_outlined),
+            Builder(
+              builder: (context) => _CircleIconButton(
+                icon: Icons.share_outlined,
+                label: 'Compartir',
+                onTap: () => _share(context),
+              ),
+            ),
             const SizedBox(width: 8),
-            const _CircleIconButton(icon: Icons.favorite_border),
+            _CircleIconButton(
+              icon: isFavorite ? Icons.favorite : Icons.favorite_border,
+              label: isFavorite
+                  ? 'Quitar de favoritos'
+                  : 'Guardar en favoritos',
+              onTap: () => context.read<FavoritesCubit>().toggle(
+                FavoriteKind.business,
+                business.id,
+              ),
+            ),
           ],
         ),
       ),
@@ -222,11 +212,35 @@ class _TopControls extends StatelessWidget {
   }
 }
 
+/// Message sent from the share sheet: name, address and contact links.
+@visibleForTesting
+String businessShareText(Business business) {
+  final address = business.address.trim();
+  final whatsapp = business.whatsapp?.trim() ?? '';
+  final maps = ContactLauncher.googleMapsUrl(
+    latitude: business.latitude,
+    longitude: business.longitude,
+    address: address,
+  );
+  return [
+    business.name,
+    if (address.isNotEmpty) address,
+    if (whatsapp.isNotEmpty)
+      'WhatsApp: ${ContactLauncher.whatsAppUrl(whatsapp)}',
+    if (maps != null) 'Ubicación: $maps',
+  ].join('\n');
+}
+
 class _CircleIconButton extends StatelessWidget {
-  const _CircleIconButton({required this.icon, this.onTap});
+  const _CircleIconButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
 
   final IconData icon;
-  final VoidCallback? onTap;
+  final String label;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -239,7 +253,12 @@ class _CircleIconButton extends StatelessWidget {
         child: SizedBox(
           width: 40,
           height: 40,
-          child: Icon(icon, color: Colors.white, size: 20),
+          child: Icon(
+            icon,
+            color: Colors.white,
+            size: 20,
+            semanticLabel: label,
+          ),
         ),
       ),
     );
@@ -251,22 +270,25 @@ class _ContentCard extends StatelessWidget {
     required this.business,
     required this.itemListCubit,
     required this.offerListCubit,
-    this.selectedItems = const {},
-    this.onSelectItem,
     this.onContactWhatsApp,
   });
 
   final Business business;
   final ItemListCubit itemListCubit;
   final OfferListCubit offerListCubit;
-  final Map<String, Item> selectedItems;
-  final ValueChanged<Item>? onSelectItem;
   final VoidCallback? onContactWhatsApp;
 
-  void _openItems(BuildContext context) {
+  /// "Ver todas"; tapping an item opens the same list with it selected.
+  void _openItems(BuildContext context, {Item? selected}) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ItemListPage(businessId: business.id),
+        builder: (_) => ItemListPage(
+          businessId: business.id,
+          businessName: business.name,
+          whatsapp: business.whatsapp,
+          cubit: itemListCubit,
+          initialItem: selected,
+        ),
       ),
     );
   }
@@ -300,7 +322,6 @@ class _ContentCard extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           _RatingSummary(business: business),
-          const SizedBox(height: 10),
           _LocationSection(business: business),
           const SizedBox(height: 6),
           _ScheduleLine(business: business),
@@ -328,8 +349,7 @@ class _ContentCard extends StatelessWidget {
             businessId: business.id,
             cubit: itemListCubit,
             onSeeAll: () => _openItems(context),
-            selectedItemIds: selectedItems.keys.toSet(),
-            onItemTap: onSelectItem,
+            onItemTap: (item) => _openItems(context, selected: item),
           ),
           const SizedBox(height: 20),
           _ReviewsButton(business: business),
@@ -366,7 +386,7 @@ class _OffersBlock extends StatelessWidget {
                 onSeeAll: onSeeAll,
               ),
               const SizedBox(height: 12),
-              OffersCarousel(offers: state.visibleOffers),
+              BusinessOffersCarousel(offers: state.visibleOffers),
               const SizedBox(height: 22),
             ],
           );
@@ -389,40 +409,31 @@ class _RatingSummary extends StatelessWidget {
       buildWhen: (a, b) => a.stats != b.stats,
       builder: (context, state) {
         final stats = state.stats;
+        // Nothing to summarise; the "Opiniones" box below invites the first.
+        if (!stats.hasReviews) return const SizedBox.shrink();
         return InkWell(
           onTap: () => _openReviewsDialog(context, business),
           borderRadius: BorderRadius.circular(8),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
+            padding: const EdgeInsets.only(top: 2, bottom: 12),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (!stats.hasReviews) ...[
-                  const _Stars(rating: 0),
-                  const SizedBox(width: 6),
-                  Text(
-                    'Sin opiniones aún',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: context.palette.textTertiary,
-                    ),
+                _Stars(rating: stats.average),
+                const SizedBox(width: 6),
+                Text(
+                  stats.average.toStringAsFixed(1),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
-                ] else ...[
-                  _Stars(rating: stats.average),
-                  const SizedBox(width: 6),
-                  Text(
-                    stats.average.toStringAsFixed(1),
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '(${stats.count} ${stats.count == 1 ? 'opinión' : 'opiniones'})',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: context.palette.textTertiary,
                   ),
-                  const SizedBox(width: 6),
-                  Text(
-                    '(${stats.count} ${stats.count == 1 ? 'opinión' : 'opiniones'})',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: context.palette.textTertiary,
-                    ),
-                  ),
-                ],
+                ),
                 const SizedBox(width: 4),
                 Icon(
                   Icons.chevron_right,
@@ -472,19 +483,15 @@ class _ActionButtons extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final whatsapp = business.whatsapp;
-    final seguir = BlocConsumer<FollowCubit, FollowState>(
-      listenWhen: (a, b) => a.error != b.error && b.error != null,
-      listener: (context, state) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(state.error!)));
-        context.read<FollowCubit>().acknowledgeError();
-      },
-      builder: (context, state) {
-        final following = state.isFollowing;
-        final onTap = state.isToggling
-            ? null
-            : () => context.read<FollowCubit>().toggle();
+    // Following a business and saving it as a favorite are the same record,
+    // so this button and the heart above share the favorites state.
+    final seguir = BlocSelector<FavoritesCubit, FavoritesState, bool>(
+      selector: (state) => state.isFavorite(FavoriteKind.business, business.id),
+      builder: (context, following) {
+        void onTap() => context.read<FavoritesCubit>().toggle(
+          FavoriteKind.business,
+          business.id,
+        );
         if (following) {
           return FilledButton.icon(
             onPressed: onTap,
@@ -1024,42 +1031,36 @@ class _SocialNetworksSection extends StatelessWidget {
 
     if (entries.isEmpty) return const SizedBox.shrink();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const _SectionHeader(leadingIcon: Icons.tag, title: 'Redes sociales'),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: [
-            for (final entry in entries)
-              Tooltip(
-                message: entry.label,
-                child: Material(
-                  color: entry.color,
-                  shape: const CircleBorder(),
-                  clipBehavior: Clip.antiAlias,
-                  child: InkWell(
-                    onTap: entry.onTap,
-                    child: SizedBox(
-                      width: 48,
-                      height: 48,
-                      child: Center(
-                        child: FaIcon(
-                          entry.icon,
-                          color: Colors.white,
-                          size: 22,
-                          semanticLabel: entry.label,
-                        ),
+    return Center(
+      child: Wrap(
+        spacing: 16,
+        runSpacing: 12,
+        children: [
+          for (final entry in entries)
+            Tooltip(
+              message: entry.label,
+              child: Material(
+                color: entry.color,
+                borderRadius: BorderRadius.circular(12),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: entry.onTap,
+                  child: SizedBox.square(
+                    dimension: 48,
+                    child: Center(
+                      child: FaIcon(
+                        entry.icon,
+                        color: Colors.white,
+                        size: 26,
+                        semanticLabel: entry.label,
                       ),
                     ),
                   ),
                 ),
               ),
-          ],
-        ),
-      ],
+            ),
+        ],
+      ),
     );
   }
 }
@@ -1078,135 +1079,6 @@ class _SocialEntry {
   final String handle;
   final Color color;
   final VoidCallback onTap;
-}
-
-class _WhatsappFab extends StatefulWidget {
-  const _WhatsappFab({required this.onPressed, this.selectedItems = const {}});
-
-  final VoidCallback onPressed;
-  final Map<String, Item> selectedItems;
-
-  @override
-  State<_WhatsappFab> createState() => _WhatsappFabState();
-}
-
-class _WhatsappFabState extends State<_WhatsappFab> {
-  final GlobalKey<TooltipState> _tooltipKey = GlobalKey<TooltipState>();
-
-  @override
-  Widget build(BuildContext context) {
-    final int selectedCount = widget.selectedItems.length;
-    final String label;
-    if (selectedCount == 0) {
-      label = 'Consultar por WhatsApp';
-    } else if (selectedCount == 1) {
-      final singleItemName = widget.selectedItems.values.first.name;
-      label = 'Consultar sobre "$singleItemName"';
-    } else {
-      label = 'Consultar sobre $selectedCount productos';
-    }
-
-    final button = FilledButton.icon(
-      onPressed: widget.onPressed,
-      onLongPress: selectedCount > 0
-          ? () => _tooltipKey.currentState?.ensureTooltipVisible()
-          : null,
-      style: FilledButton.styleFrom(
-        backgroundColor: AppColors.whatsapp,
-        minimumSize: const Size.fromHeight(52),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-        textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-      ),
-      icon: const FaIcon(FontAwesomeIcons.whatsapp),
-      label: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Flexible(
-            child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-          ),
-          if (selectedCount > 0) ...[
-            const SizedBox(width: 8),
-            GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: () => _tooltipKey.currentState?.ensureTooltipVisible(),
-              child: Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: Colors.black.withValues(alpha: 0.18),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.info_outline_rounded,
-                  size: 16,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-
-    if (selectedCount == 0) {
-      return button;
-    }
-
-    return Tooltip(
-      key: _tooltipKey,
-      preferBelow: false,
-      verticalOffset: 28,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      margin: const EdgeInsets.symmetric(horizontal: 20),
-      decoration: BoxDecoration(
-        color: context.palette.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: AppColors.purple.withValues(alpha: 0.5),
-          width: 1.5,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: context.palette.shadow,
-            blurRadius: 12,
-            offset: const Offset(0, 4),
-          ),
-        ],
-      ),
-      richMessage: TextSpan(
-        children: [
-          TextSpan(
-            text: selectedCount == 1
-                ? 'Elemento a consultar:\n'
-                : '$selectedCount elementos a consultar:\n',
-            style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              fontSize: 12,
-              color: AppColors.purple,
-            ),
-          ),
-          for (final item in widget.selectedItems.values) ...[
-            TextSpan(
-              text: '\n• ${item.name}',
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 12,
-                color: context.palette.textPrimary,
-              ),
-            ),
-            if (item.price > 0)
-              TextSpan(
-                text: ' (${formatItemPrice(item.currency, item.price)})',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: context.palette.textSecondary,
-                ),
-              ),
-          ],
-        ],
-      ),
-      child: button,
-    );
-  }
 }
 
 class _BusinessImages extends StatefulWidget {

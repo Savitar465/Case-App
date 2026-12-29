@@ -44,6 +44,29 @@ abstract final class OfferFormat {
     return 'Oferta';
   }
 
+  /// Type badge of the offer card: "20% DTO.", "2x1", "Combo".
+  static String typeLabel(OfferDetail offer) {
+    if (offer.isCombo) return 'Combo';
+    final percent = offer.discountPercent;
+    if (!offer.isQuantityPromo && percent != null && percent > 0) {
+      return '$percent% DTO.';
+    }
+    return badge(offer);
+  }
+
+  static String _ddmm(DateTime t) => '${t.day}/${t.month}';
+
+  /// "Hasta 20/12", "Hasta las 21:00" on the last day, or
+  /// "Desde 13/12 08:00" when the offer hasn't opened yet.
+  static String shortValidity(OfferDetail offer, DateTime now) {
+    final start = offer.startsAt(now);
+    if (start != null) return 'Desde ${_ddmm(start)} ${_hhmm(start)}';
+    final end = offer.endsAt(now);
+    return DateUtils.isSameDay(end, now)
+        ? 'Hasta las ${_hhmm(end)}'
+        : 'Hasta ${_ddmm(end)}';
+  }
+
   static const _months = [
     'ene',
     'feb',
@@ -65,6 +88,11 @@ abstract final class OfferFormat {
   /// "Válido hoy hasta las 23:00", "Válido hasta mañana 18:00",
   /// "Válido hasta el 3 nov".
   static String validity(OfferDetail offer, DateTime now) {
+    final start = offer.startsAt(now);
+    if (start != null) {
+      return 'Válido desde el ${start.day} ${_months[start.month - 1]} '
+          '${_hhmm(start)}';
+    }
     final end = offer.endsAt(now);
     final today = DateTime(now.year, now.month, now.day);
     final endDay = DateTime(end.year, end.month, end.day);
@@ -163,7 +191,7 @@ class OfferCountdownChip extends StatelessWidget {
   }
 }
 
-/// Offer photo with a neutral placeholder while loading or when missing.
+/// Offer photo, or a purple background while loading or when missing.
 class OfferImage extends StatelessWidget {
   const OfferImage({super.key, required this.url});
 
@@ -171,13 +199,19 @@ class OfferImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final placeholder = ColoredBox(
-      color: context.palette.mutedFill,
+    const placeholder = DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [AppColors.purple, AppColors.purpleDeep],
+        ),
+      ),
       child: Center(
         child: Icon(
           Icons.local_offer_outlined,
           size: 36,
-          color: context.palette.faint,
+          color: Colors.white38,
         ),
       ),
     );
@@ -256,138 +290,262 @@ class OfferPriceRow extends StatelessWidget {
   }
 }
 
-/// Carousel / grid card of the "Ofertas" tab.
+/// Offer card used by the home, the "Ofertas" tab and the business profile:
+/// full-bleed photo with the offer's type, price, name, business and dates.
 class OfferCard extends StatelessWidget {
   const OfferCard({
     super.key,
     required this.offer,
     required this.now,
     required this.onTap,
-    this.distanceMeters,
+    this.showBusiness = true,
   });
 
-  static const double width = 200;
-  static const double height = 252;
+  static const double width = 168;
+  static const double height = 184;
+
+  static const gridDelegate = SliverGridDelegateWithMaxCrossAxisExtent(
+    maxCrossAxisExtent: 240,
+    mainAxisExtent: height,
+    crossAxisSpacing: 12,
+    mainAxisSpacing: 12,
+  );
 
   final OfferDetail offer;
   final DateTime now;
   final VoidCallback onTap;
-  final double? distanceMeters;
+
+  /// Hidden on the business's own profile, where it would be redundant.
+  final bool showBusiness;
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     return Material(
-      color: palette.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(18),
-        side: BorderSide(color: palette.border),
-      ),
+      borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SizedBox(
-              height: 120,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  OfferImage(url: offer.imageUrl),
-                  Positioned(
-                    left: 8,
-                    top: 8,
-                    child: OfferDiscountBadge(offer: offer),
-                  ),
-                  Positioned(
-                    right: 8,
-                    top: 8,
-                    child: OfferCountdownChip(
-                      left: offer.endsAt(now).difference(now),
-                    ),
-                  ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          OfferImage(url: offer.imageUrl),
+          // Keeps the white text readable over any photo.
+          const DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0x33000000),
+                  Color(0x00000000),
+                  Color(0xD9000000),
                 ],
+                stops: [0, 0.3, 0.8],
               ),
             ),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 10, 6, 4),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          OfferFormat.categoryIcon(offer.categoryIcon),
-                          size: 14,
-                          color: AppColors.purple,
-                        ),
-                        const SizedBox(width: 5),
-                        Expanded(
-                          child: Text(
-                            offer.businessName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: palette.textSecondary,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: Text(
-                        offer.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w800,
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    OfferPriceRow(offer: offer),
-                    const Spacer(),
-                    Row(
-                      children: [
-                        if (distanceMeters != null) ...[
-                          Icon(
-                            Icons.location_on,
-                            size: 14,
-                            color: palette.textTertiary,
-                          ),
-                          const SizedBox(width: 3),
-                          Text(
-                            OfferFormat.distance(distanceMeters!),
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: palette.textSecondary,
-                            ),
-                          ),
-                        ],
-                        const Spacer(),
-                        FavoriteButton(
-                          kind: FavoriteKind.offer,
-                          targetId: offer.id,
-                          size: 20,
-                          onSurface: false,
-                        ),
-                      ],
-                    ),
-                  ],
+          ),
+          Positioned(
+            left: 10,
+            right: 10,
+            bottom: 10,
+            child: _OfferSummary(
+              offer: offer,
+              now: now,
+              showBusiness: showBusiness,
+            ),
+          ),
+          // Above the texts for the ripple, below the heart for its taps.
+          Material(
+            type: MaterialType.transparency,
+            child: InkWell(onTap: onTap),
+          ),
+          Positioned(
+            left: 8,
+            top: 8,
+            right: 44,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: _OfferTypeBadge(offer: offer),
+            ),
+          ),
+          Positioned(
+            right: 4,
+            top: 4,
+            child: FavoriteButton(
+              kind: FavoriteKind.offer,
+              targetId: offer.id,
+              size: 22,
+              onSurface: false,
+              color: Colors.white,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OfferTypeBadge extends StatelessWidget {
+  const _OfferTypeBadge({required this.offer});
+
+  final OfferDetail offer;
+
+  @override
+  Widget build(BuildContext context) {
+    final icon = offer.isQuantityPromo || offer.isCombo
+        ? Icons.card_giftcard
+        : offer.isFlash
+        ? Icons.bolt
+        : Icons.local_offer;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: AppColors.purpleDeep,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: Colors.white),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              OfferFormat.typeLabel(offer),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OfferSummary extends StatelessWidget {
+  const _OfferSummary({
+    required this.offer,
+    required this.now,
+    required this.showBusiness,
+  });
+
+  final OfferDetail offer;
+  final DateTime now;
+  final bool showBusiness;
+
+  static const _small = TextStyle(color: Colors.white, fontSize: 11);
+
+  @override
+  Widget build(BuildContext context) {
+    final finalPrice = offer.finalPrice;
+    final original = offer.originalPrice;
+    final business = Row(
+      children: [
+        CircleAvatar(
+          radius: 9,
+          backgroundColor: AppColors.purpleDeep,
+          child: Icon(
+            OfferFormat.categoryIcon(offer.categoryIcon),
+            size: 11,
+            color: Colors.white,
+          ),
+        ),
+        const SizedBox(width: 5),
+        Expanded(
+          child: Text(
+            offer.businessName,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: _small,
+          ),
+        ),
+      ],
+    );
+    // Shrinks rather than overflows with large system text sizes.
+    final dates = FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.schedule, size: 12, color: Colors.white),
+          const SizedBox(width: 3),
+          Text(OfferFormat.shortValidity(offer, now), style: _small),
+        ],
+      ),
+    );
+    // "Desde 13/12 08:00" is too long to share a line with the name.
+    final stacked = offer.startsAt(now) != null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Text(
+                offer.quantityLabel ??
+                    (finalPrice == null
+                        ? OfferFormat.badge(offer)
+                        : OfferFormat.price(finalPrice, offer.currency)),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 24,
+                  height: 1.1,
+                  fontWeight: FontWeight.w900,
                 ),
               ),
-            ),
-          ],
+              if (finalPrice != null &&
+                  original != null &&
+                  original > finalPrice) ...[
+                const SizedBox(width: 6),
+                Text(
+                  OfferFormat.price(original, offer.currency),
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 13,
+                    decoration: TextDecoration.lineThrough,
+                    decorationColor: Colors.white70,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
-      ),
+        Text(
+          offer.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 14,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 5),
+        if (!showBusiness)
+          dates
+        else if (stacked) ...[
+          business,
+          const SizedBox(height: 3),
+          dates,
+        ] else
+          Row(
+            children: [
+              Expanded(child: business),
+              const SizedBox(width: 6),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 92),
+                child: dates,
+              ),
+            ],
+          ),
+      ],
     );
   }
 }

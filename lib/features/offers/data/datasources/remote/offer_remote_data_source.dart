@@ -1,7 +1,6 @@
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../models/offer_detail_model.dart';
-import '../../models/offer_model.dart';
 
 class OfferRemoteDataSource {
   OfferRemoteDataSource(this._client);
@@ -18,18 +17,21 @@ class OfferRemoteDataSource {
   static const String _detailSelect =
       '*, businesses(name, whatsapp, latitude, longitude, '
       'categories(name_es, icon)), '
-      'items!offers_item_id_fkey(price, currency, stock)';
+      'items!offers_item_id_fkey(price, currency, stock, '
+      'item_images(url, display_order))';
 
-  Future<List<OfferModel>> fetchOffers(String businessId) async {
+  /// Active, not-yet-expired offers of one business, newest first.
+  Future<List<OfferDetailModel>> fetchOffers(String businessId) async {
     try {
       final rows =
           await _client
                   .schema(_schema)
                   .from(_table)
-                  .select()
+                  .select(_detailSelect)
                   .eq('business_id', businessId)
                   // Offers paused by the owner are hidden from customers.
                   .eq('is_active', true)
+                  .gte('end_date', DateTime.now().toIso8601String())
                   .order('created_at', ascending: false)
               as List<dynamic>;
       return rows.whereType<Map<String, dynamic>>().map(_mapRow).toList();
@@ -38,12 +40,12 @@ class OfferRemoteDataSource {
     }
   }
 
-  Future<OfferModel?> fetchOfferById(String id) async {
+  Future<OfferDetailModel?> fetchOfferById(String id) async {
     try {
       final row = await _client
           .schema(_schema)
           .from(_table)
-          .select()
+          .select(_detailSelect)
           .eq('id', id)
           .maybeSingle();
       if (row == null) return null;
@@ -66,15 +68,7 @@ class OfferRemoteDataSource {
                   .gte('end_date', DateTime.now().toIso8601String())
                   .order('end_date', ascending: true)
               as List<dynamic>;
-      return rows
-          .whereType<Map<String, dynamic>>()
-          .map(
-            (row) => OfferDetailModel.fromRemote(
-              row,
-              imageUrl: _resolveImageUrl(row['image_url'] as String?),
-            ),
-          )
-          .toList();
+      return rows.whereType<Map<String, dynamic>>().map(_mapRow).toList();
     } on PostgrestException catch (error) {
       throw OfferRemoteException(error.message);
     }
@@ -101,10 +95,11 @@ class OfferRemoteDataSource {
     }
   }
 
-  OfferModel _mapRow(Map<String, dynamic> row) {
-    final resolved = _resolveImageUrl(row['image_url'] as String?);
-    return OfferModel.fromRemote({...row, 'image_url': resolved});
-  }
+  OfferDetailModel _mapRow(Map<String, dynamic> row) =>
+      OfferDetailModel.fromRemote(
+        row,
+        imageUrl: _resolveImageUrl(OfferDetailModel.readImagePath(row)),
+      );
 
   String? _resolveImageUrl(String? raw) {
     if (raw == null ||

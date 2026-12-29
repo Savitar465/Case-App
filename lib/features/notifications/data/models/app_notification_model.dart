@@ -21,10 +21,26 @@ class AppNotificationModel extends AppNotification {
       body: (map['body'] as String?) ?? '',
       isRead: (map['is_read'] as bool?) ?? false,
       createdAt: createdRaw != null
-          ? DateTime.parse(createdRaw).toLocal()
+          ? _parseUtc(createdRaw).toLocal()
           : DateTime.now(),
       businessId: map['business_id'] as String?,
       offerId: map['offer_id'] as String?,
+    );
+  }
+
+  /// The live column is `timestamp without time zone` holding UTC, so values
+  /// arrive without an offset and would otherwise be read as local time.
+  static DateTime _parseUtc(String raw) {
+    final parsed = DateTime.parse(raw);
+    if (parsed.isUtc) return parsed;
+    return DateTime.utc(
+      parsed.year,
+      parsed.month,
+      parsed.day,
+      parsed.hour,
+      parsed.minute,
+      parsed.second,
+      parsed.millisecond,
     );
   }
 }

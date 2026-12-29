@@ -15,6 +15,7 @@ class OfferDetail extends Equatable {
     required this.discountType,
     required this.discountValue,
     required this.endDate,
+    this.startDate,
     this.description = '',
     this.imageUrl,
     this.categoryName,
@@ -30,6 +31,7 @@ class OfferDetail extends Equatable {
     this.repeatWeekdays = const [],
     this.buyQuantity,
     this.payQuantity,
+    this.isCombo = false,
   });
 
   final String id;
@@ -39,6 +41,9 @@ class OfferDetail extends Equatable {
   final String description;
   final DiscountType discountType;
   final double discountValue;
+
+  /// First moment the offer is valid (local time).
+  final DateTime? startDate;
 
   /// Last moment the offer is valid (local time).
   final DateTime endDate;
@@ -68,6 +73,9 @@ class OfferDetail extends Equatable {
   /// "Lleva [buyQuantity] y paga [payQuantity]" promotions; null otherwise.
   final int? buyQuantity;
   final int? payQuantity;
+
+  /// Several items sold together at one price.
+  final bool isCombo;
 
   bool get isFlash => dailyEndMinute != null;
 
@@ -102,28 +110,59 @@ class OfferDetail extends Equatable {
     return null;
   }
 
-  /// When the offer stops being available as seen from [now]: the end of
-  /// today's flash window if that comes first, otherwise [endDate].
-  DateTime endsAt(DateTime now) {
+  /// The period in which the offer can be taken that is open at [now], or the
+  /// next one if none is. Null once the offer is over for good.
+  ///
+  /// Regular offers have a single period; flash offers have one per allowed
+  /// day, between their daily start and end times.
+  ({DateTime start, DateTime end})? _windowAt(DateTime now) {
+    if (!now.isBefore(endDate)) return null;
+    final first = startDate;
     final endMinute = dailyEndMinute;
-    if (endMinute == null) return endDate;
-    final today = DateTime(now.year, now.month, now.day);
-    final windowEnd = today.add(Duration(minutes: endMinute));
-    return windowEnd.isBefore(endDate) ? windowEnd : endDate;
+    if (endMinute == null) return (start: first ?? now, end: endDate);
+
+    final startMinute = dailyStartMinute ?? 0;
+    // A window such as 20:00-02:00 closes on the following day.
+    final closeMinute = endMinute > startMinute
+        ? endMinute
+        : endMinute + Duration.minutesPerDay;
+    final base = first != null && first.isAfter(now) ? first : now;
+    // From the day before (its window may still be open) to a week ahead,
+    // which covers every weekday the offer can repeat on.
+    for (var offset = -1; offset <= 7; offset++) {
+      final day = DateTime(base.year, base.month, base.day + offset);
+      if (repeatWeekdays.isNotEmpty && !repeatWeekdays.contains(day.weekday)) {
+        continue;
+      }
+      var start = DateTime(day.year, day.month, day.day, 0, startMinute);
+      var end = DateTime(day.year, day.month, day.day, 0, closeMinute);
+      if (first != null && start.isBefore(first)) start = first;
+      if (end.isAfter(endDate)) end = endDate;
+      if (start.isBefore(end) && now.isBefore(end)) {
+        return (start: start, end: end);
+      }
+    }
+    return null;
   }
 
-  /// Whether the offer can be taken at [now] (validity period + flash window).
+  /// Whether customers should see the offer at [now]: it can be taken right
+  /// away or will be later on.
+  bool isVisibleAt(DateTime now) => _windowAt(now) != null;
+
+  /// Whether the offer can be taken at [now].
   bool isAvailableAt(DateTime now) {
-    if (!now.isBefore(endDate)) return false;
-    final startMinute = dailyStartMinute;
-    final endMinute = dailyEndMinute;
-    if (endMinute == null) return true;
-    if (repeatWeekdays.isNotEmpty && !repeatWeekdays.contains(now.weekday)) {
-      return false;
-    }
-    final minute = now.hour * 60 + now.minute;
-    return minute >= (startMinute ?? 0) && minute < endMinute;
+    final window = _windowAt(now);
+    return window != null && !window.start.isAfter(now);
   }
+
+  /// When the offer opens, or null if it is already open (or over).
+  DateTime? startsAt(DateTime now) {
+    final start = _windowAt(now)?.start;
+    return start != null && start.isAfter(now) ? start : null;
+  }
+
+  /// When the current (or next) period of the offer ends.
+  DateTime endsAt(DateTime now) => _windowAt(now)?.end ?? endDate;
 
   /// Great-circle distance to the business, or `null` without coordinates.
   double? distanceMetersTo(double latitude, double longitude) {
@@ -151,6 +190,7 @@ class OfferDetail extends Equatable {
     description,
     discountType,
     discountValue,
+    startDate,
     endDate,
     imageUrl,
     categoryName,
@@ -166,5 +206,6 @@ class OfferDetail extends Equatable {
     repeatWeekdays,
     buyQuantity,
     payQuantity,
+    isCombo,
   ];
 }

@@ -14,6 +14,7 @@ class FavoriteButton extends StatelessWidget {
     required this.targetId,
     this.size = 18,
     this.onSurface = true,
+    this.color,
   });
 
   final FavoriteKind kind;
@@ -22,6 +23,9 @@ class FavoriteButton extends StatelessWidget {
 
   /// White circle behind the icon, for hearts drawn over photos.
   final bool onSurface;
+
+  /// Color of the empty heart; defaults to one that suits the background.
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +43,8 @@ class FavoriteButton extends StatelessWidget {
         color: isFavorite
             ? AppColors.offerRed
             // The white bubble stays white in dark mode, so keep a dark icon.
-            : (onSurface ? Colors.black87 : context.palette.textPrimary),
+            : color ??
+                  (onSurface ? Colors.black87 : context.palette.textPrimary),
       ),
     );
     return Semantics(

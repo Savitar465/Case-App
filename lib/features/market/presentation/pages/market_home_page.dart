@@ -15,6 +15,7 @@ import 'package:market_app/features/market/presentation/widgets/filter_chips_row
 import 'package:market_app/features/market/presentation/widgets/home_bottom_nav.dart';
 import 'package:market_app/features/market/presentation/widgets/home_header.dart';
 import 'package:market_app/features/market/presentation/widgets/offers_carousel.dart';
+import 'package:market_app/features/offers/domain/repositories/offer_repository.dart';
 import 'package:market_app/features/offers/presentation/pages/offers_page.dart';
 import 'package:market_app/features/profile/presentation/pages/profile_page.dart';
 
@@ -35,9 +36,10 @@ class _MarketHomePageState extends State<MarketHomePage> {
   @override
   Widget build(BuildContext context) {
     return BlocProvider(
-      create: (context) =>
-          MarketCubit(repository: context.read<MarketRepository>())
-            ..initialize(),
+      create: (context) => MarketCubit(
+        repository: context.read<MarketRepository>(),
+        offerRepository: context.read<OfferRepository>(),
+      )..initialize(),
       child: Scaffold(
         backgroundColor: context.palette.pageTinted,
         body: IndexedStack(
@@ -83,6 +85,9 @@ class _HomeView extends StatefulWidget {
 class _HomeViewState extends State<_HomeView> {
   /// How many businesses appear above the "Negocios destacados" row.
   static const int _nearbyCount = 3;
+
+  /// Offers in the carousel; the rest are in the "Ofertas" tab.
+  static const int _offersCount = 10;
 
   @override
   void initState() {
@@ -216,6 +221,7 @@ class _HomeViewState extends State<_HomeView> {
             builder: (context, state) {
               final visible = state.visibleBusinesses;
               final featured = state.featuredBusinesses;
+              final offers = state.visibleOffers.take(_offersCount).toList();
               final withOffers = state.businessIdsWithOffers;
               final cubit = context.read<MarketCubit>();
 
@@ -245,7 +251,7 @@ class _HomeViewState extends State<_HomeView> {
                     const SliverToBoxAdapter(child: HomeSearchField()),
                     const SliverToBoxAdapter(child: SizedBox(height: 8)),
                     const SliverToBoxAdapter(child: CategoryStrip()),
-                    if (state.offers.isNotEmpty) ...[
+                    if (offers.isNotEmpty) ...[
                       const SliverToBoxAdapter(
                         child: HomeSectionTitle(
                           title: 'Ofertas cerca de ti',
@@ -253,9 +259,7 @@ class _HomeViewState extends State<_HomeView> {
                           iconColor: AppColors.flame,
                         ),
                       ),
-                      SliverToBoxAdapter(
-                        child: OffersCarousel(offers: state.offers),
-                      ),
+                      SliverToBoxAdapter(child: OffersCarousel(offers: offers)),
                     ],
                     const SliverToBoxAdapter(child: SizedBox(height: 16)),
                     SliverToBoxAdapter(
@@ -287,8 +291,12 @@ class _HomeViewState extends State<_HomeView> {
                         child: _EmptyResults(
                           hasFilters:
                               state.hasActiveFilters ||
+                              state.hasCategory ||
                               state.searchQuery.isNotEmpty,
-                          onClear: state.hasActiveFilters
+                          clearLabel: state.hasActiveFilters
+                              ? 'Limpiar filtros'
+                              : 'Ver todas las categorías',
+                          onClear: state.hasActiveFilters || state.hasCategory
                               ? cubit.clearFilters
                               : null,
                         ),
@@ -371,9 +379,14 @@ class _ProBadge extends StatelessWidget {
 }
 
 class _EmptyResults extends StatelessWidget {
-  const _EmptyResults({required this.hasFilters, required this.onClear});
+  const _EmptyResults({
+    required this.hasFilters,
+    required this.clearLabel,
+    required this.onClear,
+  });
 
   final bool hasFilters;
+  final String clearLabel;
   final VoidCallback? onClear;
 
   @override
@@ -394,9 +407,9 @@ class _EmptyResults extends StatelessWidget {
           if (onClear != null)
             TextButton(
               onPressed: onClear,
-              child: const Text(
-                'Limpiar filtros',
-                style: TextStyle(color: AppColors.purple),
+              child: Text(
+                clearLabel,
+                style: const TextStyle(color: AppColors.purple),
               ),
             ),
         ],

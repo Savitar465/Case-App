@@ -22,7 +22,7 @@ class MarketState extends Equatable {
 
   final List<MarketCategory> categories;
   final List<Business> businesses;
-  final List<HomeOffer> offers;
+  final List<OfferDetail> offers;
   final String? selectedParentCategoryId;
   final String? selectedSubcategoryId;
   final String searchQuery;
@@ -39,11 +39,12 @@ class MarketState extends Equatable {
 
   bool get hasUserLocation => userLatitude != null && userLongitude != null;
 
+  bool get hasCategory =>
+      selectedParentCategoryId != null || selectedSubcategoryId != null;
+
+  /// Browsing a category is navigation, not a filter, so it isn't counted.
   int get activeFiltersCount {
     var count = 0;
-    if (selectedParentCategoryId != null || selectedSubcategoryId != null) {
-      count++;
-    }
     if (openNowOnly) count++;
     if (offersOnly) count++;
     if (sortByDistance) count++;
@@ -91,8 +92,18 @@ class MarketState extends Equatable {
     return const {};
   }
 
+  /// Offers customers can take now, followed by the ones that open later.
+  List<OfferDetail> get visibleOffers {
+    final now = DateTime.now();
+    final visible = offers.where((o) => o.isVisibleAt(now)).toList();
+    return [
+      ...visible.where((o) => o.isAvailableAt(now)),
+      ...visible.where((o) => !o.isAvailableAt(now)),
+    ];
+  }
+
   Set<String> get businessIdsWithOffers => {
-    for (final offer in offers) offer.businessId,
+    for (final offer in visibleOffers) offer.businessId,
   };
 
   double? distanceTo(Business business) => hasUserLocation
@@ -141,7 +152,7 @@ class MarketState extends Equatable {
   MarketState copyWith({
     List<MarketCategory>? categories,
     List<Business>? businesses,
-    List<HomeOffer>? offers,
+    List<OfferDetail>? offers,
     String? selectedParentCategoryId,
     bool clearSelectedParentCategory = false,
     String? selectedSubcategoryId,

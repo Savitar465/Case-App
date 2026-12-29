@@ -2,7 +2,6 @@ import 'dart:async';
 import 'dart:io';
 
 import '../../../../core/reactive/replay_subject.dart';
-import '../../domain/entities/offer.dart';
 import '../../domain/entities/offer_detail.dart';
 import '../../domain/entities/offer_failure.dart';
 import '../../domain/repositories/offer_repository.dart';
@@ -13,19 +12,19 @@ class OfferRepositoryImpl implements OfferRepository {
     : _remote = remoteDataSource;
 
   final OfferRemoteDataSource _remote;
-  final Map<String, ReplaySubject<List<Offer>>> _subjects = {};
+  final Map<String, ReplaySubject<List<OfferDetail>>> _subjects = {};
   final ReplaySubject<List<OfferDetail>> _activeSubject =
       ReplaySubject<List<OfferDetail>>(const []);
 
-  ReplaySubject<List<Offer>> _subjectFor(String businessId) {
+  ReplaySubject<List<OfferDetail>> _subjectFor(String businessId) {
     return _subjects.putIfAbsent(
       businessId,
-      () => ReplaySubject<List<Offer>>(const []),
+      () => ReplaySubject<List<OfferDetail>>(const []),
     );
   }
 
   @override
-  Stream<List<Offer>> watchOffers(String businessId) =>
+  Stream<List<OfferDetail>> watchOffers(String businessId) =>
       _subjectFor(businessId).stream;
 
   @override
@@ -38,7 +37,7 @@ class OfferRepositoryImpl implements OfferRepository {
   }
 
   @override
-  Future<Offer?> getOffer(String id) async {
+  Future<OfferDetail?> getOffer(String id) async {
     try {
       return await _remote.fetchOfferById(id);
     } catch (error) {

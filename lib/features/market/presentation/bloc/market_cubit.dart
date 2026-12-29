@@ -5,21 +5,27 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:market_app/features/market/domain/entities/business.dart';
 import 'package:market_app/features/market/domain/entities/category.dart';
-import 'package:market_app/features/market/domain/entities/home_offer.dart';
 import 'package:market_app/features/market/domain/entities/market_failure.dart';
 import 'package:market_app/features/market/domain/repositories/market_repository.dart';
+import 'package:market_app/features/offers/domain/entities/offer_detail.dart';
+import 'package:market_app/features/offers/domain/entities/offer_failure.dart';
+import 'package:market_app/features/offers/domain/repositories/offer_repository.dart';
 
 part 'market_state.dart';
 
 class MarketCubit extends Cubit<MarketState> {
-  MarketCubit({required MarketRepository repository})
-    : _repository = repository,
-      super(const MarketState());
+  MarketCubit({
+    required MarketRepository repository,
+    required OfferRepository offerRepository,
+  }) : _repository = repository,
+       _offerRepository = offerRepository,
+       super(const MarketState());
 
   final MarketRepository _repository;
+  final OfferRepository _offerRepository;
   StreamSubscription<List<MarketCategory>>? _catSub;
   StreamSubscription<List<Business>>? _bizSub;
-  StreamSubscription<List<HomeOffer>>? _offerSub;
+  StreamSubscription<List<OfferDetail>>? _offerSub;
 
   void initialize() {
     _catSub?.cancel();
@@ -34,7 +40,7 @@ class MarketCubit extends Cubit<MarketState> {
       (biz) => emit(state.copyWith(businesses: biz)),
       onError: (Object e) => emit(state.copyWith(error: e.toString())),
     );
-    _offerSub = _repository.watchOffers().listen(
+    _offerSub = _offerRepository.watchActiveOffers().listen(
       (offers) => emit(state.copyWith(offers: offers)),
       onError: (Object e) => emit(state.copyWith(error: e.toString())),
     );
@@ -46,9 +52,13 @@ class MarketCubit extends Cubit<MarketState> {
     emit(state.copyWith(isLoading: true, clearError: true));
     try {
       await _repository.refresh();
+      await _offerRepository.refreshActiveOffers();
       if (!isClosed) emit(state.copyWith(isLoading: false));
     } on MarketFailure catch (e) {
       debugPrint('MarketCubit: refresh failed: ${e.message}');
+      if (!isClosed) emit(state.copyWith(isLoading: false, error: e.message));
+    } on OfferFailure catch (e) {
+      debugPrint('MarketCubit: offers refresh failed: ${e.message}');
       if (!isClosed) emit(state.copyWith(isLoading: false, error: e.message));
     } catch (e) {
       debugPrint('MarketCubit: refresh failed: $e');
