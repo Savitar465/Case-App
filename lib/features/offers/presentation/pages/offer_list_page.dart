@@ -13,10 +13,7 @@ class OfferListPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Ofertas')),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: BusinessOffersSection(businessId: businessId),
-      ),
+      body: BusinessOffersGrid(businessId: businessId),
     );
   }
 }

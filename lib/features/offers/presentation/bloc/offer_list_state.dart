@@ -7,25 +7,19 @@ class OfferListState extends Equatable {
     this.error,
   });
 
-  final List<Offer> offers;
+  final List<OfferDetail> offers;
   final bool isLoading;
   final String? error;
 
-  /// Active offers whose validity window (RN-03) covers the current moment.
-  List<Offer> get visibleOffers {
-    final now = DateTime.now().toUtc();
-    return offers
-        .where(
-          (o) =>
-              o.isActive &&
-              !o.startDate.isAfter(now) &&
-              !o.endDate.isBefore(now),
-        )
-        .toList();
+  /// Offers customers can take now or later on; same rule as the home and the
+  /// "Ofertas" tab, so an offer never shows in one place and not another.
+  List<OfferDetail> get visibleOffers {
+    final now = DateTime.now();
+    return offers.where((o) => o.isVisibleAt(now)).toList();
   }
 
   OfferListState copyWith({
-    List<Offer>? offers,
+    List<OfferDetail>? offers,
     bool? isLoading,
     String? error,
     bool clearError = false,

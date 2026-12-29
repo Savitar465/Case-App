@@ -2,7 +2,6 @@ import 'dart:developer' as developer;
 
 import 'package:market_app/features/market/data/models/business_model.dart';
 import 'package:market_app/features/market/data/models/category_model.dart';
-import 'package:market_app/features/market/data/models/home_offer_model.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class MarketRemoteDataSource {
@@ -55,35 +54,6 @@ class MarketRemoteDataSource {
     } on PostgrestException catch (e) {
       developer.log(
         'Error fetching businesses: ${e.message}',
-        name: 'MarketRemoteDataSource',
-        error: e,
-      );
-      throw MarketRemoteException(e.message);
-    }
-  }
-
-  /// Active offers whose end date has not passed yet, soonest-ending first.
-  Future<List<HomeOfferModel>> getActiveOffers() async {
-    try {
-      final response = await _supabase
-          .from('offers')
-          .select('*, businesses(name)')
-          .eq('is_active', true)
-          .gte('end_date', DateTime.now().toIso8601String())
-          .order('end_date', ascending: true)
-          .limit(10);
-
-      return (response as List)
-          .map(
-            (json) => HomeOfferModel.fromRemote(
-              json as Map<String, dynamic>,
-              resolveImageUrl: _resolveImageUrl,
-            ),
-          )
-          .toList();
-    } on PostgrestException catch (e) {
-      developer.log(
-        'Error fetching offers: ${e.message}',
         name: 'MarketRemoteDataSource',
         error: e,
       );

@@ -1,12 +1,11 @@
-import '../entities/offer.dart';
 import '../entities/offer_detail.dart';
 
 abstract class OfferRepository {
-  Stream<List<Offer>> watchOffers(String businessId);
+  Stream<List<OfferDetail>> watchOffers(String businessId);
 
   Future<void> refreshOffers(String businessId);
 
-  Future<Offer?> getOffer(String id);
+  Future<OfferDetail?> getOffer(String id);
 
   /// Every active, not-yet-expired offer across businesses ("Ofertas" tab).
   Stream<List<OfferDetail>> watchActiveOffers();

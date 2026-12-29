@@ -15,6 +15,12 @@
 //   TWILIO_CONTENT_SID
 //   -- log: the code is only printed in the function logs (development).
 //   OTP_DEBUG_RETURN_CODE  "true" also returns it as `debug_code` (dev only!)
+//   -- test mode (QA / store reviewers): no WhatsApp message is sent and the
+//   code is always OTP_TEST_CODE. Turn off with OTP_TEST_MODE=false.
+//   OTP_TEST_MODE          "true" enables it (default off)
+//   OTP_TEST_CODE          fixed 6-digit code (default "000000")
+//   OTP_TEST_PHONES        optional comma-separated E.164 list; when set, only
+//                          those numbers use test mode, the rest get real codes
 
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 
@@ -23,6 +29,7 @@ const RESEND_COOLDOWN_SECONDS = 60;
 const MAX_SENDS_PER_HOUR = 5;
 const MAX_ATTEMPTS = 5;
 const PHONE_PATTERN = /^\+[1-9]\d{7,14}$/;
+const DEFAULT_TEST_CODE = "000000";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -77,7 +84,9 @@ async function sendCode(userId: string, phone: string): Promise<Response> {
     .order("created_at", { ascending: false });
   if (recentError) throw recentError;
 
-  if ((recent?.length ?? 0) >= MAX_SENDS_PER_HOUR) {
+  const testMode = isTestPhone(phone);
+  // Testers resend a lot; the hourly cap only protects real WhatsApp sends.
+  if (!testMode && (recent?.length ?? 0) >= MAX_SENDS_PER_HOUR) {
     return error(429, "too_many_requests", "Demasiados intentos. Prueba de nuevo en una hora.");
   }
   const last = recent?.[0]?.created_at;
@@ -90,7 +99,7 @@ async function sendCode(userId: string, phone: string): Promise<Response> {
     }
   }
 
-  const code = generateCode();
+  const code = testMode ? testCode() : generateCode();
   const { data: row, error: insertError } = await admin
     .from("whatsapp_verifications")
     .insert({
@@ -104,7 +113,8 @@ async function sendCode(userId: string, phone: string): Promise<Response> {
   if (insertError) throw insertError;
 
   try {
-    await deliver(phone, code);
+    if (testMode) console.log(`[whatsapp-otp] test mode for ${phone}, code ${code}`);
+    else await deliver(phone, code);
   } catch (e) {
     console.error("WhatsApp delivery failed", e);
     // A code that never arrived must not count against the rate limit.
@@ -207,6 +217,21 @@ async function sendWithTwilio(phone: string, code: string): Promise<void> {
 }
 
 // ── Helpers ────────────────────────────────────────────────────────────────
+function isTestPhone(phone: string): boolean {
+  if (Deno.env.get("OTP_TEST_MODE") !== "true") return false;
+  const allowList = (Deno.env.get("OTP_TEST_PHONES") ?? "")
+    .split(",")
+    .map((p) => p.replace(/[\s-]/g, ""))
+    .filter((p) => p.length > 0);
+  return allowList.length === 0 || allowList.includes(phone);
+}
+
+function testCode(): string {
+  const code = Deno.env.get("OTP_TEST_CODE") ?? DEFAULT_TEST_CODE;
+  if (!/^\d{6}$/.test(code)) throw new Error("OTP_TEST_CODE must be 6 digits");
+  return code;
+}
+
 function generateCode(): string {
   const value = crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000;
   return value.toString().padStart(6, "0");

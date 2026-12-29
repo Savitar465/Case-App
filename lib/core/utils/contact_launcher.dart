@@ -4,14 +4,33 @@ import 'package:url_launcher/url_launcher.dart';
 /// Thin wrapper around `url_launcher` for the contact / social actions on the
 /// business profile. Each method shows a SnackBar when the link can't open.
 abstract final class ContactLauncher {
+  static String whatsAppUrl(String number, {String? message}) {
+    final text = message == null ? '' : '?text=${Uri.encodeComponent(message)}';
+    return 'https://wa.me/${_digitsOnly(number)}$text';
+  }
+
+  /// Google Maps link for the coordinates or, without them, the address.
+  /// Null when there is neither.
+  static String? googleMapsUrl({
+    required double latitude,
+    required double longitude,
+    String? address,
+  }) {
+    final query = (latitude != 0 || longitude != 0)
+        ? '$latitude,$longitude'
+        : (address != null && address.trim().isNotEmpty)
+        ? Uri.encodeComponent(address.trim())
+        : null;
+    if (query == null) return null;
+    return 'https://www.google.com/maps/search/?api=1&query=$query';
+  }
+
   static Future<void> openWhatsApp(
     BuildContext context,
     String number, {
     String? message,
   }) {
-    final digits = _digitsOnly(number);
-    final text = message == null ? '' : '?text=${Uri.encodeComponent(message)}';
-    return _open(context, 'https://wa.me/$digits$text');
+    return _open(context, whatsAppUrl(number, message: message));
   }
 
   static Future<void> call(BuildContext context, String number) {
@@ -30,13 +49,12 @@ abstract final class ContactLauncher {
     required double longitude,
     String? address,
   }) {
-    final query = (latitude != 0 || longitude != 0)
-        ? '$latitude,$longitude'
-        : (address != null && address.trim().isNotEmpty)
-        ? Uri.encodeComponent(address.trim())
-        : null;
-
-    if (query == null) {
+    final url = googleMapsUrl(
+      latitude: latitude,
+      longitude: longitude,
+      address: address,
+    );
+    if (url == null) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('No hay ubicación disponible')),
@@ -45,10 +63,7 @@ abstract final class ContactLauncher {
       return Future.value();
     }
 
-    return _open(
-      context,
-      'https://www.google.com/maps/search/?api=1&query=$query',
-    );
+    return _open(context, url);
   }
 
   /// Opens a social-network entry. Bare handles/usernames are expanded into the

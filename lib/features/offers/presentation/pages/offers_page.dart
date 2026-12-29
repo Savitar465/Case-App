@@ -461,8 +461,11 @@ class _OffersSection extends StatelessWidget {
                   child: OfferCard(
                     offer: offer,
                     now: now,
-                    distanceMeters: distanceTo(offer),
-                    onTap: () => showOfferDetailSheet(context, offer),
+                    onTap: () => showOfferDetailSheet(
+                      context,
+                      offer,
+                      distanceMeters: distanceTo(offer),
+                    ),
                   ),
                 );
               },

@@ -49,14 +49,14 @@ class OffersFeedState extends Equatable {
   int get activeFilterCount =>
       (expiry != ExpiryFilter.any ? 1 : 0) + (minDiscount != null ? 1 : 0);
 
-  /// Offers available at [now] that pass the search and filters, soonest
-  /// ending first.
+  /// Offers open at [now] or opening later that pass the search and filters. Open
+  /// ones come first, soonest ending first.
   List<OfferDetail> visibleOffers(DateTime now) {
     final needle = query.trim().toLowerCase();
     final window = expiry.window;
     final min = minDiscount;
     return offers.where((offer) {
-      if (!offer.isAvailableAt(now)) return false;
+      if (!offer.isVisibleAt(now)) return false;
       if (window != null && offer.endsAt(now).difference(now) > window) {
         return false;
       }
@@ -68,7 +68,11 @@ class OffersFeedState extends Equatable {
         return false;
       }
       return true;
-    }).toList()..sort((a, b) => a.endsAt(now).compareTo(b.endsAt(now)));
+    }).toList()..sort((a, b) {
+      final aOpen = a.isAvailableAt(now);
+      if (aOpen != b.isAvailableAt(now)) return aOpen ? -1 : 1;
+      return a.endsAt(now).compareTo(b.endsAt(now));
+    });
   }
 
   List<OfferDetail> section(OffersSection section, DateTime now) {
@@ -76,7 +80,11 @@ class OffersFeedState extends Equatable {
     return switch (section) {
       OffersSection.endingSoon =>
         visible
-            .where((o) => o.endsAt(now).difference(now) <= endingSoonWindow)
+            .where(
+              (o) =>
+                  o.isAvailableAt(now) &&
+                  o.endsAt(now).difference(now) <= endingSoonWindow,
+            )
             .toList(),
       OffersSection.followed =>
         visible

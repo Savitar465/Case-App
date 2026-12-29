@@ -10,7 +10,11 @@ import '../../domain/entities/offer_detail.dart';
 import 'offer_card.dart';
 
 /// Bottom sheet with the offer photo, price, validity and the WhatsApp CTA.
-Future<void> showOfferDetailSheet(BuildContext context, OfferDetail offer) {
+Future<void> showOfferDetailSheet(
+  BuildContext context,
+  OfferDetail offer, {
+  double? distanceMeters,
+}) {
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -20,14 +24,16 @@ Future<void> showOfferDetailSheet(BuildContext context, OfferDetail offer) {
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
     ),
-    builder: (_) => _OfferDetailSheet(offer: offer),
+    builder: (_) =>
+        _OfferDetailSheet(offer: offer, distanceMeters: distanceMeters),
   );
 }
 
 class _OfferDetailSheet extends StatelessWidget {
-  const _OfferDetailSheet({required this.offer});
+  const _OfferDetailSheet({required this.offer, this.distanceMeters});
 
   final OfferDetail offer;
+  final double? distanceMeters;
 
   void _contact(BuildContext context, String whatsapp) {
     ContactLauncher.openWhatsApp(
@@ -78,14 +84,15 @@ class _OfferDetailSheet extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Positioned(
-                    left: 10,
-                    bottom: 10,
-                    child: OfferCountdownChip(
-                      left: offer.endsAt(now).difference(now),
-                      urgent: true,
+                  if (offer.isAvailableAt(now))
+                    Positioned(
+                      left: 10,
+                      bottom: 10,
+                      child: OfferCountdownChip(
+                        left: offer.endsAt(now).difference(now),
+                        urgent: true,
+                      ),
                     ),
-                  ),
                 ],
               ),
             ),
@@ -138,7 +145,11 @@ class _OfferDetailSheet extends StatelessWidget {
           ),
           const SizedBox(height: 2),
           Text(
-            offer.businessName,
+            [
+              offer.businessName,
+              if (distanceMeters case final meters?)
+                OfferFormat.distance(meters),
+            ].join(' · '),
             style: TextStyle(fontSize: 15, color: palette.textSecondary),
           ),
           if (offer.description.trim().isNotEmpty) ...[

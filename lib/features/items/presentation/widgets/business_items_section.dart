@@ -44,7 +44,7 @@ class BusinessItemsSection extends StatelessWidget {
   /// ID of a single selected item (convenience parameter).
   final String? selectedItemId;
 
-  /// Set of selected item IDs (for multi-selection).
+  /// Set of selected item IDs (for multi-selection, list layout only).
   final Set<String> selectedItemIds;
 
   /// Called when an item card or row is tapped.
@@ -194,11 +194,7 @@ class _SectionContent extends StatelessWidget {
       );
     }
     if (asCards) {
-      return ItemsCardsCarousel(
-        items: visible,
-        selectedItemIds: selectedItemIds,
-        onItemTap: onItemTap,
-      );
+      return ItemsCardsCarousel(items: visible, onItemTap: onItemTap);
     }
     return ItemsList(
       items: visible,
@@ -281,21 +277,15 @@ class _Pill extends StatelessWidget {
 }
 
 class ItemsCardsCarousel extends StatelessWidget {
-  const ItemsCardsCarousel({
-    super.key,
-    required this.items,
-    this.selectedItemIds = const {},
-    this.onItemTap,
-  });
+  const ItemsCardsCarousel({super.key, required this.items, this.onItemTap});
 
   final List<Item> items;
-  final Set<String> selectedItemIds;
   final ValueChanged<Item>? onItemTap;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 220,
+      height: 206,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         itemCount: items.length,
@@ -304,7 +294,6 @@ class ItemsCardsCarousel extends StatelessWidget {
           final item = items[index];
           return ItemCard(
             item: item,
-            isSelected: selectedItemIds.contains(item.id),
             onTap: onItemTap != null ? () => onItemTap!(item) : null,
           );
         },
@@ -313,136 +302,53 @@ class ItemsCardsCarousel extends StatelessWidget {
   }
 }
 
+/// Rounded photo with the name and price below it, without a card around.
 class ItemCard extends StatelessWidget {
-  const ItemCard({
-    super.key,
-    required this.item,
-    this.width = 175,
-    this.isSelected = false,
-    this.onTap,
-  });
+  const ItemCard({super.key, required this.item, this.width = 160, this.onTap});
 
   final Item item;
   final double width;
-  final bool isSelected;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cover = item.images.isNotEmpty ? item.images.first.url : null;
-    final description = item.description;
-
     return GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
+      child: SizedBox(
         width: width,
-        decoration: BoxDecoration(
-          color: isSelected
-              ? AppColors.purple.withValues(alpha: 0.15)
-              : context.palette.purpleSurface,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isSelected ? AppColors.purple : context.palette.border,
-            width: isSelected ? 2 : 1,
-          ),
-          boxShadow: isSelected
-              ? [
-                  BoxShadow(
-                    color: AppColors.purple.withValues(alpha: 0.25),
-                    blurRadius: 8,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : null,
-        ),
-        clipBehavior: Clip.antiAlias,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(
-              height: 115,
-              width: double.infinity,
+            Expanded(
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (cover != null)
-                    Image.network(
-                      cover,
-                      fit: BoxFit.cover,
-                      errorBuilder: (context, error, stackTrace) =>
-                          const _CoverPlaceholder(),
-                    )
-                  else
-                    const _CoverPlaceholder(),
-                  if (isSelected)
-                    Positioned(
-                      top: 6,
-                      left: 6,
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: const BoxDecoration(
-                          color: AppColors.purple,
-                          shape: BoxShape.circle,
-                        ),
-                        child: const Icon(
-                          Icons.check,
-                          color: Colors.white,
-                          size: 14,
-                        ),
-                      ),
-                    ),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(20),
+                    child: _ItemCover(item: item),
+                  ),
                   Positioned(
                     top: 6,
                     right: 6,
-                    child: FavoriteButton(
-                      kind: item.type == ItemType.service
-                          ? FavoriteKind.service
-                          : FavoriteKind.product,
-                      targetId: item.id,
-                      onSurface: false,
-                    ),
+                    child: _ItemFavoriteButton(item: item),
                   ),
                 ],
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.all(10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    item.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (description != null && description.isNotEmpty) ...[
-                    const SizedBox(height: 2),
-                    Text(
-                      description,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: context.palette.textSecondary,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 6),
-                  Text(
-                    formatItemPrice(item.currency, item.price),
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.purple,
-                    ),
-                  ),
-                ],
+            const SizedBox(height: 8),
+            Text(
+              item.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 2),
+            Text(
+              formatItemPrice(item.currency, item.price),
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w800,
               ),
             ),
           ],
@@ -498,96 +404,131 @@ class ItemRow extends StatelessWidget {
 
   final Item item;
   final bool isSelected;
+
+  /// Toggles the selection; without it no selection circle is shown.
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cover = item.images.isNotEmpty ? item.images.first.url : null;
     final description = item.description;
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? AppColors.purple.withValues(alpha: 0.15)
-              : context.palette.purpleSurface,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: isSelected ? AppColors.purple : Colors.transparent,
-            width: isSelected ? 2 : 1,
-          ),
-        ),
-        padding: const EdgeInsets.all(8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: SizedBox(
-                width: 56,
-                height: 56,
-                child: cover != null
-                    ? Image.network(
-                        cover,
-                        fit: BoxFit.cover,
-                        errorBuilder: (context, error, stackTrace) =>
-                            const _CoverPlaceholder(),
-                      )
-                    : const _CoverPlaceholder(),
-              ),
+    return Semantics(
+      selected: onTap == null ? null : isSelected,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          decoration: BoxDecoration(
+            color: isSelected ? context.palette.purpleSurface : null,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isSelected ? AppColors.purple : context.palette.border,
+              width: 1.5,
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    item.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  if (description != null && description.isNotEmpty) ...[
-                    const SizedBox(height: 2),
+          ),
+          padding: const EdgeInsets.all(8),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(12),
+                child: SizedBox.square(
+                  dimension: 96,
+                  child: _ItemCover(item: item),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
                     Text(
-                      description,
+                      item.name,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: context.palette.textSecondary,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    if (description != null && description.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        description,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: context.palette.textSecondary,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    Text(
+                      formatItemPrice(item.currency, item.price),
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        color: AppColors.purple,
                       ),
                     ),
                   ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (onTap != null) ...[
+                    Icon(
+                      isSelected ? Icons.check_circle : Icons.circle_outlined,
+                      color: isSelected
+                          ? AppColors.purple
+                          : context.palette.textMuted,
+                      size: 26,
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  _ItemFavoriteButton(item: item, onSurface: false),
                 ],
               ),
-            ),
-            const SizedBox(width: 12),
-            Text(
-              formatItemPrice(item.currency, item.price),
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            if (isSelected) ...[
-              const SizedBox(width: 4),
-              const Icon(Icons.check_circle, color: AppColors.purple, size: 20),
             ],
-            FavoriteButton(
-              kind: item.type == ItemType.service
-                  ? FavoriteKind.service
-                  : FavoriteKind.product,
-              targetId: item.id,
-              onSurface: false,
-            ),
-          ],
+          ),
         ),
       ),
+    );
+  }
+}
+
+class _ItemFavoriteButton extends StatelessWidget {
+  const _ItemFavoriteButton({required this.item, this.onSurface = true});
+
+  final Item item;
+  final bool onSurface;
+
+  @override
+  Widget build(BuildContext context) {
+    return FavoriteButton(
+      kind: item.type == ItemType.service
+          ? FavoriteKind.service
+          : FavoriteKind.product,
+      targetId: item.id,
+      onSurface: onSurface,
+    );
+  }
+}
+
+/// First photo of the item, or a placeholder.
+class _ItemCover extends StatelessWidget {
+  const _ItemCover({required this.item});
+
+  final Item item;
+
+  @override
+  Widget build(BuildContext context) {
+    if (item.images.isEmpty) return const _CoverPlaceholder();
+    return Image.network(
+      item.images.first.url,
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => const _CoverPlaceholder(),
     );
   }
 }

@@ -73,20 +73,18 @@ class _OffersSectionPageState extends State<OffersSectionPage> {
           }
           return GridView.builder(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 240,
-              mainAxisExtent: OfferCard.height,
-              crossAxisSpacing: 12,
-              mainAxisSpacing: 12,
-            ),
+            gridDelegate: OfferCard.gridDelegate,
             itemCount: offers.length,
             itemBuilder: (context, index) {
               final offer = offers[index];
               return OfferCard(
                 offer: offer,
                 now: _now,
-                distanceMeters: widget.distanceTo(offer),
-                onTap: () => showOfferDetailSheet(context, offer),
+                onTap: () => showOfferDetailSheet(
+                  context,
+                  offer,
+                  distanceMeters: widget.distanceTo(offer),
+                ),
               );
             },
           );

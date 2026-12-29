@@ -10,6 +10,7 @@ class OfferDetailModel extends OfferDetail {
     required super.discountType,
     required super.discountValue,
     required super.endDate,
+    super.startDate,
     super.description,
     super.imageUrl,
     super.categoryName,
@@ -25,11 +26,12 @@ class OfferDetailModel extends OfferDetail {
     super.repeatWeekdays,
     super.buyQuantity,
     super.payQuantity,
+    super.isCombo,
   });
 
   /// Builds from an `offers` row selected with
   /// `businesses(name, whatsapp, latitude, longitude, categories(name_es, icon))`
-  /// and `items(price, currency, stock)`. [imageUrl] is already resolved.
+  /// and `items(price, currency, stock, item_images(url, display_order))`. [imageUrl] is already resolved.
   factory OfferDetailModel.fromRemote(
     Map<String, dynamic> json, {
     String? imageUrl,
@@ -49,7 +51,8 @@ class OfferDetailModel extends OfferDetail {
       description: (json['description'] as String?) ?? '',
       discountType: discountTypeFromLabel(json['discount_type'] as String?),
       discountValue: discountValue,
-      // `timestamp without time zone`: the stored value is local wall time.
+      // `timestamp without time zone`: the stored values are local wall time.
+      startDate: DateTime.tryParse(json['start_date']?.toString() ?? ''),
       endDate:
           DateTime.tryParse(json['end_date']?.toString() ?? '') ??
           DateTime.now(),
@@ -74,7 +77,26 @@ class OfferDetailModel extends OfferDetail {
           .toList(),
       buyQuantity: isQuantity ? _readInt(json['buy_quantity']) : null,
       payQuantity: isQuantity ? _readInt(json['pay_quantity']) : null,
+      isCombo: json['promo_type'] == 'combo',
     );
+  }
+
+  /// The offer's own photo or, when it has none, the linked item's first one.
+  static String? readImagePath(Map<String, dynamic> json) {
+    final own = json['image_url'] as String?;
+    if (own != null && own.isNotEmpty) return own;
+    final item = json['items'] as Map<String, dynamic>?;
+    final images =
+        (item?['item_images'] as List<dynamic>? ?? const [])
+            .whereType<Map<String, dynamic>>()
+            .where((i) => (i['url'] as String?)?.isNotEmpty ?? false)
+            .toList()
+          ..sort(
+            (a, b) => ((a['display_order'] as num?) ?? 0).compareTo(
+              (b['display_order'] as num?) ?? 0,
+            ),
+          );
+    return images.isEmpty ? null : images.first['url'] as String;
   }
 
   static String _currencyLabel(String? currency) {

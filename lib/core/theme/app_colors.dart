@@ -5,6 +5,9 @@ abstract final class AppColors {
   /// Primary purple accent used for links, selected pills and outlines.
   static const Color purple = Color(0xFFA658FF);
 
+  /// Darker purple for badges and gradients that carry white text.
+  static const Color purpleDeep = Color(0xFF6A2BD6);
+
   /// Tinted purple background for list rows / soft surfaces.
   static const Color purpleSurface = Color(0xFFF5EEFF);
 

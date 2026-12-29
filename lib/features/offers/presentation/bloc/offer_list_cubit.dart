@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../domain/entities/offer.dart';
+import '../../domain/entities/offer_detail.dart';
 import '../../domain/entities/offer_failure.dart';
 import '../../domain/repositories/offer_repository.dart';
 
@@ -19,7 +19,7 @@ class OfferListCubit extends Cubit<OfferListState> {
 
   final OfferRepository _repository;
   final String _businessId;
-  StreamSubscription<List<Offer>>? _subscription;
+  StreamSubscription<List<OfferDetail>>? _subscription;
 
   Future<void> initialize() async {
     emit(state.copyWith(isLoading: true, clearError: true));
